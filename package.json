@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "desktop/main.cjs",
+  "desktopName": "atlas.desktop",
+  "author": "Atlas",
+  "homepage": "https://github.com/IeatThreadrippersForBreakfast86/atlas-workspace",
   "description": "Atlas turns your phone and nearby computers into one local computing workspace.",
   "scripts": {
     "build": "npm run build:node && npm run build:web",
@@ -11,7 +15,11 @@
     "build:pages": "vite build --mode pages",
     "app:sync": "npm run build:web && cap sync",
     "app:android": "npm run build:web && cap sync android && cap open android",
+    "app:android:apk": "npm run build:web && cap sync android && cd android && ./gradlew assembleDebug",
     "app:ios": "npm run build:web && cap sync ios && cap open ios",
+    "desktop:start": "npm run build:web && electron .",
+    "desktop:linux": "npm run build:web && node scripts/build-desktop.mjs linux",
+    "desktop:windows": "npm run build:web && node scripts/build-desktop.mjs windows",
     "start": "node dist/server/index.js",
     "hub": "node dist/server/index.js",
     "agent": "node dist/agent/index.js",
@@ -43,10 +51,59 @@
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.1",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
     "tsup": "^9.0.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "dev.atlas.workspace",
+    "productName": "Atlas",
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "static-server.cjs",
+      "icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/web",
+        "to": "web"
+      }
+    ],
+    "directories": {
+      "app": "desktop",
+      "output": "release",
+      "buildResources": "build"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Network",
+      "executableName": "atlas",
+      "syncDesktopName": true,
+      "icon": "build/icon.png",
+      "maintainer": "Atlas <atlas@users.noreply.github.com>",
+      "synopsis": "Local computing workspace",
+      "description": "Connect to an Atlas hub on your LAN and run apps on nearby computers.",
+      "artifactName": "Atlas-${version}-linux-${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "build/icon.ico",
+      "signExecutable": false,
+      "artifactName": "Atlas-${version}-windows-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Atlas-${version}-windows-${arch}.exe"
+    }
   }
 }

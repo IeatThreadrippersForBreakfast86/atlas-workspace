@@ -387,7 +387,13 @@ export function NetworkView() {
                     {me ? <span className="pill pill--lime">This screen</span> : null}
                   </div>
                   <span>
-                    {client.kind === "phone" ? "Phone" : client.kind === "tablet" ? "Tablet" : "Browser"}
+                    {client.kind === "phone"
+                      ? "Phone"
+                      : client.kind === "tablet"
+                        ? "Tablet"
+                        : client.platform?.startsWith("Atlas app")
+                          ? "Computer"
+                          : "Browser"}
                     {client.platform ? ` · ${client.platform}` : ""} · joined {formatClock(client.joinedAt)}
                   </span>
                 </div>

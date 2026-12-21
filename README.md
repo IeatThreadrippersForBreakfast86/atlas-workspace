@@ -8,7 +8,7 @@ No cloud account, no build step for the user on the phone, and no photo upload t
 
 **Static preview:** <https://ieatthreadrippersforbreakfast86.github.io/atlas-workspace/> hosts the web UI on GitHub Pages. GitHub Pages cannot run the Node hub, so that page runs the apps on the device and shows no hosts. Run the workspace from this repository to use host jobs.
 
-**LAN app:** `android/` and `ios/` wrap the same UI with Capacitor. The app pairs with a hub on your local network, saves the hub address, and includes a link-speed check. See [Run the phone app over LAN](#run-the-phone-app-over-lan).
+**LAN app:** `android/` and `ios/` wrap the same UI with Capacitor; `desktop/` wraps it with Electron for Windows and Linux. The app pairs with a hub on your local network, saves the hub address, and includes a link-speed check. See [Run the app over LAN](#run-the-app-over-lan).
 
 **Link speed:** use **50 Mbps measured throughput or more between the phone and the hub, with 100 Mbps or more for full-size photos**. See [Link speed guide](#link-speed-guide).
 
@@ -19,7 +19,7 @@ No cloud account, no build step for the user on the phone, and no photo upload t
 - **Kernels** (`src/kernels`): pure compute code shared by the Node worker and the browser worker. This repository ships `image.effect` (three photo looks) and `compute.primes` (a prime-count sieve).
 - **App SDK** (`src/sdk`): `AtlasClient`, `AtlasRuntime`, `defineAtlasApp`. Wrapped apps call `runtime.wrap(app).run(task, options)` and get back the result plus which runner did the work, compute time, handoff time and the job id.
 - **LAN helpers** (`src/lan.ts`, `src/sdk/link-probe.ts`): hub address normalization, link grading and the `measureHubLink` probe. The hub answers `/api/link-probe` with 2 MiB down and accepts 2 MiB up.
-- **Phone app shells** (`android/`, `ios/`, `capacitor.config.ts`): Capacitor 9 projects that load the built UI from inside the app and pair with a hub over LAN. The pairing screen appears when no hub is saved.
+- **App shells** (`android/`, `ios/`, `desktop/`, `capacitor.config.ts`): Capacitor 9 projects for Android and iOS, plus an Electron 45 desktop shell for Windows and Linux. Each loads the built UI from inside the app and pairs with a hub over LAN. The pairing screen appears when no hub is saved.
 - **Web workspace** (`web`): a React dashboard plus two wrapped demo apps:
   - **Pixel Lab** (`image.effect`): the photo stays on the screen; raw RGBA pixels go to the host in one binary frame. It returns the finished pixels with a before/after compare slider and a Save PNG button.
   - **Prime Sprint** (`compute.primes`): races the host against an on-device browser worker with the same kernel. Both runners return the same prime count and checksum, so the timing comparison is easy to trust.
@@ -83,15 +83,25 @@ GitHub Pages serves static files only. It cannot run the Node hub, and an HTTPS 
 
 `.github/workflows/pages.yml` builds `dist/web` with `vite build --mode pages` and deploys it with `actions/deploy-pages`. The hub build (`npm run build`) is unchanged and serves the same UI at the site root.
 
-## Run the phone app over LAN
+## Run the app over LAN
 
-The `android/` and `ios/` projects wrap the web UI in a Capacitor 9 shell. The UI and its assets are bundled inside the app. The app does not load the UI from the internet or from the hub: it opens a pairing screen, connects to the hub on the LAN, then opens one WebSocket to it.
+The `android/` and `ios/` projects wrap the web UI in a Capacitor 9 shell. The `desktop/` project wraps the same UI in an Electron 45 shell for Windows 11 and Linux desktops such as Lubuntu. The UI and its assets are bundled inside each app. The app does not load the UI from the internet or from the hub: it opens a pairing screen, connects to the hub on the LAN, then opens one WebSocket to it.
+
+**Target versions**
+
+| App | Target | Runs on |
+| --- | --- | --- |
+| Android APK | Android 17 (API 37), `compileSdk` and `targetSdk` 37 | Android 8.0 (API 26) or newer |
+| Windows portable exe | Windows 11 Pro, x64 | Windows 10/11 x64 |
+| Linux AppImage and deb | Lubuntu / Ubuntu, x64 | Lubuntu 22.04 or newer (x64) |
+| iOS | iOS 16 or newer | iPhone and iPad on iOS 16+ |
 
 **Build requirements**
 
-- Node.js 24 or newer for the mobile build. The hub itself still runs on Node.js 22 or newer.
-- Android: Android Studio 2026.1.4 or newer with Android SDK 37. The app runs on Android 8.0 (API 26) or newer.
+- Node.js 24 or newer for the app builds. The hub itself still runs on Node.js 22 or newer.
+- Android: JDK 21 and Android SDK 37 with platform `android-37.0` and build-tools `37.0.0`. Use Android Studio 2026.1.4 or newer, or the command-line SDK tools with `JAVA_HOME` and `ANDROID_HOME` set. The app targets Android 17 (API 37) and runs on Android 8.0 (API 26) or newer.
 - iOS: macOS with Xcode 27 or newer. The app runs on iOS 16 or newer.
+- Windows and Linux: no extra system packages are needed to build the desktop apps. `npm run desktop:windows` builds the portable Windows exe on Linux or Windows without Wine. `npm run desktop:linux` builds the AppImage and deb on Linux.
 
 **Start a hub**
 
@@ -105,31 +115,45 @@ npm run demo
 
 The hub prints a Network workspace address, for example `http://192.168.1.20:3000`.
 
-**Build and open the app**
+**Build the apps**
 
 ```bash
 npm install
-npm run app:sync      # build the web UI and copy it into android/ and ios/
-npm run app:android   # build, sync and open Android Studio
-npm run app:ios       # build, sync and open Xcode (macOS only)
+npm run app:sync        # build the web UI and copy it into android/ and ios/
+npm run app:android:apk # build the Android 17 APK with Gradle (no Android Studio needed)
+npm run app:android     # build, sync and open Android Studio
+npm run app:ios         # build, sync and open Xcode (macOS only)
+npm run desktop:start   # run the desktop app from source (Electron)
+npm run desktop:windows # build release/Atlas-0.1.0-windows-x64.exe
+npm run desktop:linux   # build the release AppImage and deb for Lubuntu
 ```
 
-In Android Studio or Xcode, select a phone or emulator on the same Wi-Fi and press Run. The first build can take a few minutes while Gradle or Xcode downloads its tools. `npm run build` builds the web UI for the hub; it does not copy files into the native projects. Use `npm run app:sync` after web changes.
+`npm run build` builds the web UI for the hub; it does not copy files into the native projects. Use `npm run app:sync` after web changes, or run one of the desktop build scripts, which rebuild the web UI first.
+
+**Build outputs and install steps**
+
+- **Android:** `android/app/build/outputs/apk/debug/app-debug.apk` is a debug-signed APK that targets Android 17 (API 37) and runs on Android 8.0 or newer. Install it with `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`, or copy it to the phone and open it. Android asks you to allow installs from this source. The debug key is for testing; sign with your own release key before publishing.
+- **Windows 11:** `release/Atlas-0.1.0-windows-x64.exe` is a portable app. Copy it to the Windows PC and double-click it. It is unsigned, so SmartScreen may warn you: choose **More info → Run anyway**. It is a screen client, not an installer.
+- **Lubuntu:** `release/Atlas-0.1.0-linux-x86_64.AppImage` runs without install (`chmod +x` it, then double-click or run it). Or install `release/Atlas-0.1.0-linux-amd64.deb` with `sudo apt install ./release/Atlas-0.1.0-linux-amd64.deb`. If the AppImage does not start on an older Lubuntu, install `libfuse2` or use the deb package. The desktop file and window class use `atlas.desktop`, so the running window links to the app icon in the panel.
+- **Android Studio / Xcode:** run `npm run app:android` or `npm run app:ios`, select a device or emulator on the same Wi-Fi and press Run. The first Gradle or Xcode build can take a few minutes while it downloads tools.
+
+The desktop app is a screen client like the phone app. It serves the bundled UI on a random loopback address (`127.0.0.1`), loads it with `?app=1`, and uses the same pairing screen, saved hub and link check. The hub and host agent still run with Node.js on a computer, as shown in [Quickstart](#quickstart). The generated install files are written to `release/` (ignored by git); rebuild them with the scripts above.
 
 **Pair the app with the hub**
 
-1. Open Atlas on the phone. The first screen asks for the hub address.
+1. Open Atlas on the phone or desktop. The first screen asks for the hub address.
 2. Type the Network address, for example `192.168.1.20:3000`. If you omit the port, Atlas uses 3000. For an HTTPS hub, type the full address with `https://`; the app then uses `wss://` for the socket.
 3. The room code is optional. Leave it empty to join the hub's home room. If you enter a code, Atlas checks it against the hub before saving.
 4. Press Connect. Atlas saves the hub address on this device and joins the room. On the next launch it reconnects by itself.
 
-The **Network** page shows the saved hub, a **Check link** button and a **Change hub** button. The link check measures this phone's link to the hub, not the hub-to-host link. If the hub restarts with a new room code, the app offers a **Reconnect to this hub** button that clears the old code and joins the home room again.
+The **Network** page shows the saved hub, a **Check link** button and a **Change hub** button. The link check measures this device's link to the hub, not the hub-to-host link. If the hub restarts with a new room code, the app offers a **Reconnect to this hub** button that clears the old code and joins the home room again.
 
 **What the app allows on the network**
 
 - Android uses `androidScheme: "http"` and a network security config that permits cleartext traffic. This lets the WebView open `ws://` and `http://` LAN addresses without mixed-content blocks.
 - iOS allows local networking through `NSAppTransportSecurity` / `NSAllowsLocalNetworking` and declares `NSLocalNetworkUsageDescription`.
-- The hub's read-only endpoints send `Access-Control-Allow-Origin: *` so the app (origin `http://localhost`) can read `/api/info` and run the link probe.
+- The hub's read-only endpoints send `Access-Control-Allow-Origin: *` so the app (origin `http://localhost` on Android/iOS, or `http://127.0.0.1:<port>` in the desktop app) can read `/api/info` and run the link probe.
+- The Windows and Linux desktop apps load the UI from `http://127.0.0.1` inside Electron. The window has Node.js access off and opens repository links in the system browser. Plain `http://` and `ws://` LAN hubs work without extra flags.
 - Plain HTTP/WS means no encryption and no app authentication. Use it only on a network you trust.
 
 **Test the app flow in a desktop browser**
@@ -289,7 +313,9 @@ web/
   styles.css           design system and responsive layout
 tests/                 protocol, LAN helpers, link probe, kernels, SDK and hub integration tests (Vitest)
 scripts/demo.mjs       one-command local hub + host demo
-android/, ios/         Capacitor 9 native shells (Android 8+ / iOS 16+)
+android/, ios/         Capacitor 9 native shells (targets Android 17 / API 37; runs Android 8+; iOS 16+)
+desktop/               Electron 45 desktop shell for Windows and Linux (x64)
+build/                 Desktop app icon sources and generated PNG/ICO icons
 capacitor.config.ts    App id, web directory and cleartext LAN settings
 .github/workflows/     ci.yml (typecheck, test, build) and pages.yml (GitHub Pages deploy)
 ```
@@ -301,8 +327,12 @@ capacitor.config.ts    App id, web directory and cleartext LAN settings
 | `npm run build` | Build the server, agent and worker with tsup, then the web UI with Vite into `dist/`. |
 | `npm run build:pages` | Build the web UI for GitHub Pages in static preview mode. |
 | `npm run app:sync` | Build the web UI and copy it into the Android and iOS projects. |
+| `npm run app:android:apk` | Build the Android 17 debug APK with Gradle. |
 | `npm run app:android` | Build, sync and open the Android project in Android Studio. |
 | `npm run app:ios` | Build, sync and open the iOS project in Xcode (macOS only). |
+| `npm run desktop:start` | Build the web UI and run the Electron desktop app from source. |
+| `npm run desktop:windows` | Build the portable Windows 11 x64 exe into `release/`. |
+| `npm run desktop:linux` | Build the Lubuntu AppImage and deb packages into `release/`. |
 | `npm run demo` | Start a hub and a host agent on this computer. |
 | `npm run dev` | Build, then start the demo. |
 | `npm run hub` | Start only the hub. |
@@ -314,7 +344,7 @@ capacitor.config.ts    App id, web directory and cleartext LAN settings
 ## Current limits and next steps
 
 - App pairing is manual: type the hub address (and an optional room code) on the pairing screen. The app does not search the LAN with mDNS or UDP broadcast yet, and there is no QR scanner.
-- The native shells use Capacitor's default icons and splash screens, a cleartext policy for LAN use, and no store signing or release pipeline yet. Build and run them in Android Studio or Xcode.
+- The Android and iOS shells use Capacitor's default icons and splash screens and a cleartext policy for LAN use. The Android APK is debug-signed, and the Windows and Linux desktop builds are unsigned. There is no store signing or release pipeline yet. The desktop apps are screen clients; the hub and host agent still run with Node.js.
 - The link speed guide covers the current still-image pipeline. Add a new measurement and target before adding live video or larger images.
 - Two reference kernels and two wrapped apps ship today. New apps are added in-tree across the protocol catalog and web UI; there is no external plugin loader yet.
 - `src/sdk` is a source-level SDK inside this repository, not a published package.

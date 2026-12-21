@@ -1,0 +1,10 @@
+{
+  "name": "atlas-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Atlas desktop app for Windows and Linux. A screen client for an Atlas hub on the local network.",
+  "main": "main.cjs",
+  "desktopName": "atlas.desktop",
+  "author": "Atlas",
+  "license": "UNLICENSED"
+}

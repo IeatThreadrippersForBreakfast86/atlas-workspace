@@ -110,6 +110,12 @@ function detectDevice(): DetectedDevice {
   const isPhone = !isTablet && /iPhone|iPod|Android.*Mobile|Windows Phone|Mobile/i.test(ua);
   const kind: ClientKind = isTablet ? "tablet" : isPhone ? "phone" : "desktop";
 
+  // Electron adds its own token to the user agent. The desktop app uses the
+  // same pairing flow as the phone app, but reports itself as a computer app.
+  const isElectron = /Electron\//i.test(ua);
+  const isWindows = /Windows/i.test(ua);
+  const isLinux = /Linux/i.test(ua) && !/Android/i.test(ua);
+
   const browser = /Edg\//.test(ua)
     ? "Edge"
     : /Firefox\//.test(ua)
@@ -123,10 +129,11 @@ function detectDevice(): DetectedDevice {
   let name: string;
   if (kind === "phone") name = /iPhone/i.test(ua) ? "iPhone" : "Android phone";
   else if (kind === "tablet") name = isIPad ? "iPad" : "Tablet";
+  else if (isElectron) name = isWindows ? "Windows app" : isLinux ? "Linux app" : "Desktop app";
   else if (/Mac OS X/i.test(ua)) name = "Mac browser";
-  else if (/Windows/i.test(ua)) name = "Windows browser";
+  else if (isWindows) name = "Windows browser";
   else if (/CrOS/i.test(ua)) name = "Chromebook";
-  else if (/Linux/i.test(ua)) name = "Linux browser";
+  else if (isLinux) name = "Linux browser";
   else name = "This browser";
 
   const nativePlatform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : "web";
@@ -135,7 +142,13 @@ function detectDevice(): DetectedDevice {
       ? "Atlas app (Android)"
       : nativePlatform === "ios"
         ? "Atlas app (iOS)"
-        : browser;
+        : isElectron
+          ? isWindows
+            ? "Atlas app (Windows)"
+            : isLinux
+              ? "Atlas app (Linux)"
+              : "Atlas app (desktop)"
+          : browser;
 
   return { kind, name, platform };
 }
