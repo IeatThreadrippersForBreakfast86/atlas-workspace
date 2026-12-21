@@ -6,6 +6,8 @@ Open an Atlas app on a phone. The phone decodes the photo (or draws the chart, o
 
 No cloud account, no build step for the user on the phone, and no photo upload to a server on the internet.
 
+**Static preview:** <https://ieatthreadrippersforbreakfast86.github.io/atlas-workspace/> hosts the web UI on GitHub Pages. GitHub Pages cannot run the Node hub, so that page runs the apps on the device and shows no hosts. Run the workspace from this repository to use host jobs.
+
 ## What is in this repository
 
 - **Hub** (`src/server`): one small Node server for the room. It serves the web UI, accepts WebSocket connections, tracks screens and hosts, picks a host for each job, and relays JSON control messages and binary data frames.
@@ -62,6 +64,18 @@ npm run agent -- --hub http://<hub-address>:3000 --name "Studio PC"
 On the phone, open `http://<hub-address>:3000/?room=<ROOM>` on the same Wi-Fi. The agent joins the hub's home room by default. Pass `--room <ROOM>` only when you want to require the code explicitly.
 
 The same commands also work from the invite dialog inside the web UI: it fills in the current hub URL and room code for you. A computer that only runs the agent still needs this repository (`npm install && npm run build`), then the shown `npm run agent -- ...` line.
+
+### GitHub Pages preview
+
+The web UI is published at <https://ieatthreadrippersforbreakfast86.github.io/atlas-workspace/>.
+
+GitHub Pages serves static files only. It cannot run the Node hub, and an HTTPS page cannot open a plain `ws://` WebSocket to a LAN hub. So the Pages build (`npm run build:pages`) starts in a static preview mode:
+
+- It shows a local workspace with no hosts and a banner that says it is a static preview.
+- Pixel Lab and Prime Sprint run in browser workers on the device.
+- The Network page explains how to run the full workspace from this repository.
+
+`.github/workflows/pages.yml` builds `dist/web` with `vite build --mode pages` and deploys it with `actions/deploy-pages`. The hub build (`npm run build`) is unchanged and serves the same UI at the site root.
 
 ### Options
 
@@ -190,6 +204,7 @@ web/
   styles.css           design system and responsive layout
 tests/                 protocol, kernels, SDK and hub integration tests (Vitest)
 scripts/demo.mjs       one-command local hub + host demo
+.github/workflows/     ci.yml (typecheck, test, build) and pages.yml (GitHub Pages deploy)
 ```
 
 ## Scripts
@@ -197,6 +212,7 @@ scripts/demo.mjs       one-command local hub + host demo
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | Build the server, agent and worker with tsup, then the web UI with Vite into `dist/`. |
+| `npm run build:pages` | Build the web UI for GitHub Pages in static preview mode. |
 | `npm run demo` | Start a hub and a host agent on this computer. |
 | `npm run dev` | Build, then start the demo. |
 | `npm run hub` | Start only the hub. |

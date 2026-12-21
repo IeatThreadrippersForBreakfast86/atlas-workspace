@@ -37,10 +37,10 @@ export function AppsView({ navigate }: { navigate: (route: Route) => void }) {
       <div className="shelf-grid">
         <article className="shelf-card">
           <div className="app-card__art app-card__art--pixel shelf-card__art">
-            <img className="app-card__img" src="/sample-lake.svg" alt="" />
+            <img className="app-card__img" src="./sample-lake.svg" alt="" />
             <img
               className="app-card__img app-card__img--treated"
-              src="/sample-lake.svg"
+              src="./sample-lake.svg"
               alt=""
               aria-hidden="true"
             />

@@ -138,7 +138,7 @@ function hostStatusLine(hosts: HostView[]): { label: string; ready: boolean } {
 }
 
 export function Overview({ navigate, onInvite }: OverviewProps) {
-  const { state, clientName, clientKind } = useAtlas();
+  const { state, clientName, clientKind, staticPreview } = useAtlas();
   const snapshot = state.snapshot;
   if (!snapshot) return null;
 
@@ -287,10 +287,10 @@ export function Overview({ navigate, onInvite }: OverviewProps) {
             onClick={go({ name: "app", appId: "pixel-lab" })}
           >
             <div className="app-card__art app-card__art--pixel">
-              <img className="app-card__img" src="/sample-lake.svg" alt="" />
+              <img className="app-card__img" src="./sample-lake.svg" alt="" />
               <img
                 className="app-card__img app-card__img--treated"
-                src="/sample-lake.svg"
+                src="./sample-lake.svg"
                 alt=""
                 aria-hidden="true"
               />
@@ -421,9 +421,11 @@ export function Overview({ navigate, onInvite }: OverviewProps) {
               <span className="eyebrow">Your fabric</span>
               <h2>Who is in the room</h2>
             </div>
-            <button type="button" className="btn btn--outline btn--sm" onClick={onInvite}>
-              <UserPlus size={14} /> Invite
-            </button>
+            {staticPreview ? null : (
+              <button type="button" className="btn btn--outline btn--sm" onClick={onInvite}>
+                <UserPlus size={14} /> Invite
+              </button>
+            )}
           </div>
 
           {hosts.length > 0 ? (

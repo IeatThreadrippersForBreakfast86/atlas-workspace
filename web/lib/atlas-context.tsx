@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { ClientKind } from "../../src/protocol";
+import type { ClientKind, RoomSnapshot } from "../../src/protocol";
 import {
   AtlasClient,
   AtlasRuntime,
@@ -53,6 +53,8 @@ export interface AtlasUiContextValue {
   inviteUrl: string;
   homeUrl: string;
   agentHubUrl: string;
+  /** True for the static GitHub Pages build, which has no hub and runs apps on this device. */
+  staticPreview: boolean;
   version: string;
 }
 
@@ -103,6 +105,8 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 export function AtlasProvider({ children }: { children: ReactNode }) {
+  // The GitHub Pages build has no hub behind it. It shows a local workspace and runs apps on this device.
+  const staticPreview = import.meta.env.MODE === "pages";
   const device = useMemo(detectDevice, []);
   const roomParam = useMemo(() => {
     const raw = new URLSearchParams(window.location.search).get("room");
@@ -112,6 +116,7 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
   const [lanUrls, setLanUrls] = useState<string[]>([]);
 
   useEffect(() => {
+    if (staticPreview) return;
     let cancelled = false;
     fetch("/api/info")
       .then((response) => (response.ok ? response.json() : null))
@@ -128,7 +133,7 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [staticPreview]);
 
   const client = useMemo(
     () =>
@@ -143,12 +148,34 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
   const runtime = useMemo(() => new AtlasRuntime(client), [client]);
   const pixelLab = useMemo(() => runtime.wrap(pixelLabDefinition), [runtime]);
   const primeLab = useMemo(() => runtime.wrap(primeLabDefinition), [runtime]);
-  const state = useSyncExternalStore(client.subscribe, client.getState, client.getState);
+  const clientState = useSyncExternalStore(client.subscribe, client.getState, client.getState);
+  const [previewSince] = useState(() => Date.now());
+  const state = useMemo<AtlasClientState>(() => {
+    if (!staticPreview || clientState.snapshot) return clientState;
+    const snapshot: RoomSnapshot = {
+      room: { name: "Static preview", code: "LOCAL", createdAt: previewSince },
+      hosts: [],
+      clients: [
+        {
+          id: "local-preview",
+          name: device.name,
+          kind: device.kind,
+          ...(device.platform ? { platform: device.platform } : {}),
+          joinedAt: previewSince,
+        },
+      ],
+      jobs: [],
+      events: [],
+      serverTime: previewSince,
+    };
+    return { ...clientState, snapshot, clientId: "local-preview" };
+  }, [staticPreview, clientState, device, previewSince]);
 
   useEffect(() => {
+    if (staticPreview) return;
     client.connect();
     return () => client.disconnect();
-  }, [client]);
+  }, [client, staticPreview]);
 
   // Links shared from a hub open on localhost must point at the LAN address a phone can reach.
   const shareBase = useMemo(() => {
@@ -166,7 +193,7 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
   }, [lanUrls]);
 
   const agentHubUrl = `${shareBase.protocol}//${shareBase.host}`;
-  const roomCode = state.snapshot?.room.code;
+  const roomCode = staticPreview ? undefined : state.snapshot?.room.code;
   const inviteUrl = useMemo(() => {
     if (!roomCode) return "";
     const url = new URL(shareBase.toString());
@@ -196,9 +223,22 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
       inviteUrl,
       homeUrl,
       agentHubUrl,
+      staticPreview,
       version: "0.1.0",
     }),
-    [client, runtime, state, pixelLab, primeLab, device, roomParam, inviteUrl, homeUrl, agentHubUrl],
+    [
+      client,
+      runtime,
+      state,
+      pixelLab,
+      primeLab,
+      device,
+      roomParam,
+      inviteUrl,
+      homeUrl,
+      agentHubUrl,
+      staticPreview,
+    ],
   );
 
   return <AtlasUiContext.Provider value={value}>{children}</AtlasUiContext.Provider>;

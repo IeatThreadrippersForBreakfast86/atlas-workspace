@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArrowRight, House, LayoutGrid, ListTree, LoaderCircle, Waypoints } from "lucide-react";
+import { ArrowRight, House, Info, LayoutGrid, ListTree, LoaderCircle, Waypoints } from "lucide-react";
 import { useAtlas } from "./lib/atlas-context";
 import { routeKey, routePath, useRoute, type Route } from "./lib/router";
 import { ActivityView } from "./components/ActivityView";
@@ -87,7 +87,7 @@ function FatalInvite({ homeUrl }: { homeUrl: string }) {
 }
 
 export default function App() {
-  const { state, client, homeUrl } = useAtlas();
+  const { state, client, homeUrl, staticPreview } = useAtlas();
   const [route, navigate] = useRoute();
   const [inviteOpen, setInviteOpen] = useState(false);
   const key = routeKey(route);
@@ -139,6 +139,15 @@ export default function App() {
       <Sidebar route={route} navigate={navigate} />
       <div className="app-main">
         <TopBar route={route} onInvite={openInvite} />
+        {staticPreview ? (
+          <div className="preview-bar" role="status">
+            <Info size={14} />
+            <span>
+              Static preview on GitHub Pages. Apps run on this device. To lend a computer's power,
+              run the workspace from the repository.
+            </span>
+          </div>
+        ) : null}
         {state.status === "reconnecting" || state.status === "connecting" ? (
           <div className="reconnect-bar" role="status">
             <LoaderCircle size={14} className="spin" />

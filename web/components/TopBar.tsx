@@ -19,7 +19,7 @@ function pageTitle(route: Route): { crumb: string; title: string } {
 }
 
 export function TopBar({ route, onInvite }: { route: Route; onInvite: () => void }) {
-  const { state } = useAtlas();
+  const { state, staticPreview } = useAtlas();
   const hosts = state.snapshot?.hosts ?? [];
   const { crumb, title } = pageTitle(route);
   const reconnecting = state.status === "reconnecting" || state.status === "connecting";
@@ -55,10 +55,12 @@ export function TopBar({ route, onInvite }: { route: Route; onInvite: () => void
             <span className="status-pill__text">Local mode</span>
           </span>
         )}
-        <button type="button" className="btn btn--outline btn--sm" onClick={onInvite}>
-          <UserPlus size={15} />
-          <span>Invite</span>
-        </button>
+        {staticPreview ? null : (
+          <button type="button" className="btn btn--outline btn--sm" onClick={onInvite}>
+            <UserPlus size={15} />
+            <span>Invite</span>
+          </button>
+        )}
       </div>
     </header>
   );

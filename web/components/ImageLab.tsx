@@ -111,7 +111,7 @@ export function ImageLab({ hosts, navigate }: ImageLabProps) {
         } else {
           const image = new Image();
           image.decoding = "async";
-          image.src = input.url ?? "/sample-lake.svg";
+          image.src = input.url ?? "./sample-lake.svg";
           await image.decode();
           drawable = image;
           naturalWidth = image.naturalWidth;
@@ -163,7 +163,7 @@ export function ImageLab({ hosts, navigate }: ImageLabProps) {
   // Load the built-in sample once.
   useEffect(() => {
     mountedRef.current = true;
-    void loadSource({ url: "/sample-lake.svg", name: "Sample · Alpine lake" });
+    void loadSource({ url: "./sample-lake.svg", name: "Sample · Alpine lake" });
     return () => {
       mountedRef.current = false;
       abortRef.current?.abort();
@@ -290,7 +290,7 @@ export function ImageLab({ hosts, navigate }: ImageLabProps) {
   };
 
   const useSample = () => {
-    void loadSource({ url: "/sample-lake.svg", name: "Sample · Alpine lake" });
+    void loadSource({ url: "./sample-lake.svg", name: "Sample · Alpine lake" });
   };
 
   const compareFromClientX = (clientX: number) => {

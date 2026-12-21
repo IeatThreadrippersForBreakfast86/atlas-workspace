@@ -72,7 +72,7 @@ function JobRow({ job }: { job: JobSummary }) {
 }
 
 export function ActivityView() {
-  const { state } = useAtlas();
+  const { state, staticPreview } = useAtlas();
   const snapshot = state.snapshot;
   if (!snapshot) return null;
 
@@ -176,7 +176,9 @@ export function ActivityView() {
             </ul>
           ) : (
             <p className="empty-note">
-              No jobs yet. Open Pixel Lab or Prime Sprint and the handoffs will appear here.
+              {staticPreview
+                ? "No hub activity. This static preview runs apps on this device, so jobs are not logged here."
+                : "No jobs yet. Open Pixel Lab or Prime Sprint and the handoffs will appear here."}
             </p>
           )}
         </section>

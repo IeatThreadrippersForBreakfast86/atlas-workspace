@@ -121,7 +121,7 @@ function HostCard({ host }: { host: HostView }) {
 }
 
 export function NetworkView() {
-  const { state, inviteUrl, homeUrl, agentHubUrl } = useAtlas();
+  const { state, inviteUrl, homeUrl, agentHubUrl, staticPreview } = useAtlas();
   const notify = useToast();
   const snapshot = state.snapshot;
   if (!snapshot) return null;
@@ -129,11 +129,17 @@ export function NetworkView() {
   const { hosts, clients, room } = snapshot;
   const repoUrl = "https://github.com/IeatThreadrippersForBreakfast86/atlas-workspace";
   const agentCommand = `npm run agent -- --hub ${agentHubUrl} --room ${room.code}`;
-  const setupLines = [
-    `git clone ${repoUrl}.git`,
-    "cd atlas-workspace && npm install && npm run build",
-    agentCommand,
-  ];
+  const setupLines = staticPreview
+    ? [
+        `git clone ${repoUrl}.git`,
+        "cd atlas-workspace && npm install && npm run build",
+        "npm run demo",
+      ]
+    : [
+        `git clone ${repoUrl}.git`,
+        "cd atlas-workspace && npm install && npm run build",
+        agentCommand,
+      ];
 
   const copy = async (text: string, message: string) => {
     const ok = await copyToClipboard(text);
@@ -153,6 +159,51 @@ export function NetworkView() {
         </p>
       </header>
 
+      {staticPreview ? (
+        <section className="invite-panel">
+          <div className="invite-panel__main">
+            <span className="eyebrow">
+              <Link2 size={13} /> Static preview
+            </span>
+            <h2>This page is hosted on GitHub Pages.</h2>
+            <p>
+              GitHub Pages serves files only. It cannot run the Atlas hub, and a secure page cannot
+              open a plain local WebSocket. The demo apps fall back to a worker on this device. Run
+              the workspace on your computer to use host jobs.
+            </p>
+          </div>
+
+          <ol className="invite-panel__steps">
+            <li>
+              <span className="step-num">1</span>
+              <div>
+                <strong>Run Atlas on a computer</strong>
+                <span>
+                  Clone the repo, run npm install and npm run build, then npm run demo. The hub
+                  prints a local URL and a network URL.
+                </span>
+              </div>
+            </li>
+            <li>
+              <span className="step-num">2</span>
+              <div>
+                <strong>Open the hub URL on your phone</strong>
+                <span>
+                  Use the network URL when the phone is on the same Wi-Fi. That page is the full
+                  workspace.
+                </span>
+              </div>
+            </li>
+            <li>
+              <span className="step-num">3</span>
+              <div>
+                <strong>Open Pixel Lab or Prime Sprint</strong>
+                <span>Jobs go to the host. Invite links point at your hub.</span>
+              </div>
+            </li>
+          </ol>
+        </section>
+      ) : (
       <section className="invite-panel">
         <div className="invite-panel__main">
           <span className="eyebrow">
@@ -218,6 +269,7 @@ export function NetworkView() {
           </li>
         </ol>
       </section>
+      )}
 
       <section className="section">
         <div className="section-head">
@@ -255,12 +307,17 @@ export function NetworkView() {
       <section className="agent-card">
         <div className="agent-card__copy">
           <span className="eyebrow">
-            <Terminal size={13} /> Add a computer
+            <Terminal size={13} /> {staticPreview ? "Run Atlas locally" : "Add a computer"}
           </span>
-          <h2>One command turns a computer into a host.</h2>
+          <h2>
+            {staticPreview
+              ? "One command starts a hub and a host."
+              : "One command turns a computer into a host."}
+          </h2>
           <p>
-            The agent reads the CPU, memory and GPU, opens a WebSocket to this hub, and waits for
-            work. Each job runs in its own worker thread with a memory ceiling.
+            {staticPreview
+              ? "npm run demo starts the Atlas hub and a host agent on one computer, then prints the URLs. Open a printed URL for the full workspace with host jobs. Each job runs in a worker thread."
+              : "The agent reads the CPU, memory and GPU, opens a WebSocket to this hub, and waits for work. Each job runs in its own worker thread with a memory ceiling."}
           </p>
           <ul className="tick-list">
             <li>
@@ -278,7 +335,7 @@ export function NetworkView() {
           <div className="code-box">
             <div className="code-box__top">
               <span>
-                <Terminal size={13} /> On the host computer
+                <Terminal size={13} /> {staticPreview ? "On your computer" : "On the host computer"}
               </span>
               <button
                 type="button"

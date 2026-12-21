@@ -709,6 +709,23 @@ pre {
   font-size: 12px;
 }
 
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  background: var(--blue-soft);
+  border-bottom: 1px solid rgba(114, 213, 230, 0.2);
+  color: #bfeef6;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.preview-bar svg {
+  flex: none;
+}
+
 /* Splash and fatal invite screens */
 .splash {
   position: relative;

@@ -33,7 +33,7 @@ export function Sidebar({
   route: Route;
   navigate: (route: Route) => void;
 }) {
-  const { state, clientName, clientKind } = useAtlas();
+  const { state, clientName, clientKind, staticPreview } = useAtlas();
   const snapshot = state.snapshot;
   const online = state.status === "connected";
 
@@ -104,7 +104,7 @@ export function Sidebar({
         </div>
         <span
           className={`live-dot${online ? "" : " live-dot--idle"}`}
-          title={online ? "Connected" : "Reconnecting"}
+          title={online ? "Connected" : staticPreview ? "Local preview" : "Reconnecting"}
         />
       </div>
 

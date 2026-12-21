@@ -8,6 +8,7 @@
     "build": "npm run build:node && npm run build:web",
     "build:node": "tsup",
     "build:web": "vite build",
+    "build:pages": "vite build --mode pages",
     "start": "node dist/server/index.js",
     "hub": "node dist/server/index.js",
     "agent": "node dist/agent/index.js",
