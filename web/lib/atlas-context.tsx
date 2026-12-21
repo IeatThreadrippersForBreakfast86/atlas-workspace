@@ -1,5 +1,7 @@
+import { Capacitor } from "@capacitor/core";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -7,12 +9,21 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { ClientKind, RoomSnapshot } from "../../src/protocol";
+import {
+  PROTOCOL_VERSION,
+  type ClientKind,
+  type RoomSnapshot,
+} from "../../src/protocol";
 import {
   AtlasClient,
   AtlasRuntime,
   defineAtlasApp,
+  hubSocketUrl,
+  normalizeHubUrl,
+  normalizeRoomCode,
+  parseHubConfig,
   type AtlasClientState,
+  type HubConfig,
   type WrappedAtlasApp,
 } from "../../src/sdk";
 import { runLocally } from "./local-runtime";
@@ -41,6 +52,18 @@ const primeLabDefinition = defineAtlasApp({
   },
 });
 
+const HUB_STORAGE_KEY = "atlas.hub.v1";
+const PLACEHOLDER_SOCKET_URL = "ws://127.0.0.1:9/ws";
+
+export interface HubInfo {
+  name: string;
+  version: string;
+  protocol: number;
+  room: { name: string; code: string };
+  lanUrls: string[];
+  serverTime: number;
+}
+
 export interface AtlasUiContextValue {
   client: AtlasClient;
   runtime: AtlasRuntime;
@@ -55,6 +78,20 @@ export interface AtlasUiContextValue {
   agentHubUrl: string;
   /** True for the static GitHub Pages build, which has no hub and runs apps on this device. */
   staticPreview: boolean;
+  /** True inside the native app shell, or when the web UI is opened with ?app=1 for development. */
+  appMode: boolean;
+  /** Saved hub connection in app mode. Null means the pairing screen is shown. */
+  hubConfig: HubConfig | null;
+  hubUrl: string | null;
+  /** Origin of the hub that serves this screen: paired hub, page origin, or empty in static preview. */
+  hubBaseUrl: string;
+  hubInfo: HubInfo | null;
+  /** Check a hub address, validate its room code, save it and connect. */
+  pairHub: (input: string, room?: string) => Promise<void>;
+  /** Forget the saved hub and return to the pairing screen. */
+  clearHub: () => void;
+  /** Forget the room code (keep the hub address) and join the hub's home room. */
+  reconnectHome: () => void;
   version: string;
 }
 
@@ -92,7 +129,15 @@ function detectDevice(): DetectedDevice {
   else if (/Linux/i.test(ua)) name = "Linux browser";
   else name = "This browser";
 
-  return { kind, name, platform: browser };
+  const nativePlatform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : "web";
+  const platform =
+    nativePlatform === "android"
+      ? "Atlas app (Android)"
+      : nativePlatform === "ios"
+        ? "Atlas app (iOS)"
+        : browser;
+
+  return { kind, name, platform };
 }
 
 function websocketUrl(): string {
@@ -104,46 +149,181 @@ function isLoopbackHost(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
+function hubInfoFrom(value: unknown): HubInfo | null {
+  if (!value || typeof value !== "object") return null;
+  const info = value as Record<string, unknown>;
+  const room =
+    info.room && typeof info.room === "object" ? (info.room as Record<string, unknown>) : null;
+  if (
+    typeof info.name !== "string" ||
+    typeof info.version !== "string" ||
+    typeof info.protocol !== "number" ||
+    !room ||
+    typeof room.name !== "string" ||
+    typeof room.code !== "string"
+  ) {
+    return null;
+  }
+  return {
+    name: info.name,
+    version: info.version,
+    protocol: info.protocol,
+    room: { name: room.name, code: room.code },
+    lanUrls: Array.isArray(info.lanUrls)
+      ? info.lanUrls.filter((url): url is string => typeof url === "string")
+      : [],
+    serverTime: typeof info.serverTime === "number" ? info.serverTime : Date.now(),
+  };
+}
+
+function loadStoredHub(): HubConfig | null {
+  try {
+    const raw = window.localStorage.getItem(HUB_STORAGE_KEY);
+    return raw ? parseHubConfig(JSON.parse(raw) as unknown) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredHub(config: HubConfig | null): void {
+  try {
+    if (config) window.localStorage.setItem(HUB_STORAGE_KEY, JSON.stringify(config));
+    else window.localStorage.removeItem(HUB_STORAGE_KEY);
+  } catch {
+    // Some WebViews block storage. Pairing still works for this session.
+  }
+}
+
+/** A hub passed in the launch URL, for example ?app=1&hub=192.168.1.20:3000&room=AB12CD. */
+function readLinkedHub(): HubConfig | null {
+  const params = new URLSearchParams(window.location.search);
+  const rawHub = params.get("hub");
+  if (!rawHub) return null;
+  try {
+    const url = normalizeHubUrl(rawHub);
+    const room = normalizeRoomCode(params.get("room") ?? "");
+    return { url, ...(room ? { room } : {}) };
+  } catch {
+    return null;
+  }
+}
+
+class HubAnsweredError extends Error {}
+
+async function fetchHubInfo(url: string, timeoutMs: number): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${url}/api/info`, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new HubAnsweredError(`The hub answered with HTTP ${response.status}.`);
+    }
+    const raw = await response.text();
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      throw new HubAnsweredError("That address answered, but it is not an Atlas hub.");
+    }
+  } catch (error) {
+    if (error instanceof HubAnsweredError) throw error;
+    if (controller.signal.aborted) {
+      throw new Error(
+        `No answer from ${url}. Check that the hub is running and this device is on the same Wi-Fi.`,
+      );
+    }
+    throw new Error(
+      `Could not reach ${url}. Check the address and that this device is on the same Wi-Fi as the hub.`,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function AtlasProvider({ children }: { children: ReactNode }) {
   // The GitHub Pages build has no hub behind it. It shows a local workspace and runs apps on this device.
   const staticPreview = import.meta.env.MODE === "pages";
+  const appMode = useMemo(
+    () =>
+      !staticPreview &&
+      (Capacitor.isNativePlatform() ||
+        new URLSearchParams(window.location.search).get("app") === "1"),
+    [staticPreview],
+  );
   const device = useMemo(detectDevice, []);
   const roomParam = useMemo(() => {
+    if (appMode) return undefined;
     const raw = new URLSearchParams(window.location.search).get("room");
     const clean = raw?.trim().toUpperCase();
     return clean ? clean.slice(0, 12) : undefined;
-  }, []);
-  const [lanUrls, setLanUrls] = useState<string[]>([]);
+  }, [appMode]);
 
+  const [clientGeneration, setClientGeneration] = useState(0);
+  const [hubConfig, setHubConfig] = useState<HubConfig | null>(() => {
+    if (!appMode) return null;
+    const linked = readLinkedHub();
+    if (linked) {
+      saveStoredHub(linked);
+      return linked;
+    }
+    return loadStoredHub();
+  });
+  const [hubInfo, setHubInfo] = useState<HubInfo | null>(null);
+
+  // Read-only hub details: hub name, room code and LAN URLs for invite links.
   useEffect(() => {
     if (staticPreview) return;
+    if (appMode && !hubConfig) {
+      setHubInfo(null);
+      return;
+    }
+    const base = appMode ? hubConfig!.url : window.location.origin;
     let cancelled = false;
-    fetch("/api/info")
+    fetch(`${base}/api/info`, { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((info: unknown) => {
-        if (cancelled || !info || typeof info !== "object") return;
-        const urls = (info as { lanUrls?: unknown }).lanUrls;
-        if (Array.isArray(urls)) {
-          setLanUrls(urls.filter((url): url is string => typeof url === "string"));
-        }
+        if (!cancelled) setHubInfo(hubInfoFrom(info));
       })
       .catch(() => {
-        // Keep the page origin when the info endpoint is not reachable.
+        // The WebSocket connection state is the source of truth for reachability.
       });
     return () => {
       cancelled = true;
     };
-  }, [staticPreview]);
+  }, [appMode, hubConfig, staticPreview]);
+
+  // Drop a one-time hub link from the address bar after it has been saved.
+  useEffect(() => {
+    if (!appMode) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("hub")) return;
+    url.searchParams.delete("hub");
+    url.searchParams.delete("room");
+    const search = url.searchParams.toString();
+    window.history.replaceState(null, "", `${url.pathname}${search ? `?${search}` : ""}${url.hash}`);
+  }, [appMode]);
+
+  const clientUrl = staticPreview
+    ? null
+    : appMode
+      ? hubConfig
+        ? hubSocketUrl(hubConfig.url)
+        : null
+      : websocketUrl();
+  const clientRoom = appMode ? hubConfig?.room : roomParam;
 
   const client = useMemo(
     () =>
       new AtlasClient({
-        url: websocketUrl(),
-        ...(roomParam ? { room: roomParam } : {}),
+        url: clientUrl ?? PLACEHOLDER_SOCKET_URL,
+        ...(clientRoom ? { room: clientRoom } : {}),
         client: { name: device.name, kind: device.kind, platform: device.platform },
         autoReconnect: true,
       }),
-    [device, roomParam],
+    // clientGeneration lets a repeated Connect or Change hub create a fresh connection.
+    [clientUrl, clientRoom, device, clientGeneration],
   );
   const runtime = useMemo(() => new AtlasRuntime(client), [client]);
   const pixelLab = useMemo(() => runtime.wrap(pixelLabDefinition), [runtime]);
@@ -172,15 +352,63 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
   }, [staticPreview, clientState, device, previewSince]);
 
   useEffect(() => {
-    if (staticPreview) return;
+    if (staticPreview || !clientUrl) return;
     client.connect();
     return () => client.disconnect();
-  }, [client, staticPreview]);
+  }, [client, clientUrl, staticPreview]);
+
+  const pairHub = useCallback(async (input: string, roomInput?: string) => {
+    const url = normalizeHubUrl(input);
+    const room = normalizeRoomCode(roomInput ?? "");
+    const info = hubInfoFrom(await fetchHubInfo(url, 6000));
+    if (!info) throw new Error("That address answered, but it is not an Atlas hub.");
+    if (info.protocol !== PROTOCOL_VERSION) {
+      throw new Error(
+        `This hub uses protocol ${info.protocol}. This app uses protocol ${PROTOCOL_VERSION}. Update both, then try again.`,
+      );
+    }
+    if (room && info.room.code.toUpperCase() !== room) {
+      throw new Error(
+        `Room ${room} does not match this hub. Leave the room code empty to join "${info.room.name}", or check the code on the hub screen.`,
+      );
+    }
+    const config: HubConfig = { url, ...(room ? { room } : {}) };
+    saveStoredHub(config);
+    setHubInfo(info);
+    setHubConfig(config);
+    setClientGeneration((value) => value + 1);
+  }, []);
+
+  const clearHub = useCallback(() => {
+    saveStoredHub(null);
+    setHubInfo(null);
+    setHubConfig(null);
+    setClientGeneration((value) => value + 1);
+  }, []);
+
+  const reconnectHome = useCallback(() => {
+    setHubConfig((previous) => {
+      if (!previous) return previous;
+      const next: HubConfig = { url: previous.url };
+      saveStoredHub(next);
+      return next;
+    });
+    setClientGeneration((value) => value + 1);
+  }, []);
+
+  const hubBaseUrl = staticPreview
+    ? ""
+    : appMode
+      ? (hubConfig?.url ?? "")
+      : window.location.origin;
+  const lanUrls = hubInfo?.lanUrls ?? [];
 
   // Links shared from a hub open on localhost must point at the LAN address a phone can reach.
+  // In the app, the paired hub address is already the LAN address.
   const shareBase = useMemo(() => {
-    const url = new URL(window.location.href);
-    if (isLoopbackHost(url.hostname) && lanUrls[0]) {
+    const baseHref = appMode ? (hubConfig?.url ?? window.location.origin) : window.location.href;
+    const url = new URL(baseHref);
+    if (!appMode && isLoopbackHost(url.hostname) && lanUrls[0]) {
       try {
         const lan = new URL(lanUrls[0]);
         url.protocol = lan.protocol;
@@ -190,7 +418,7 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
       }
     }
     return url;
-  }, [lanUrls]);
+  }, [appMode, hubConfig, lanUrls]);
 
   const agentHubUrl = `${shareBase.protocol}//${shareBase.host}`;
   const roomCode = staticPreview ? undefined : state.snapshot?.room.code;
@@ -224,6 +452,14 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
       homeUrl,
       agentHubUrl,
       staticPreview,
+      appMode,
+      hubConfig,
+      hubUrl: appMode ? (hubConfig?.url ?? null) : null,
+      hubBaseUrl,
+      hubInfo,
+      pairHub,
+      clearHub,
+      reconnectHome,
       version: "0.1.0",
     }),
     [
@@ -238,6 +474,13 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
       homeUrl,
       agentHubUrl,
       staticPreview,
+      appMode,
+      hubConfig,
+      hubBaseUrl,
+      hubInfo,
+      pairHub,
+      clearHub,
+      reconnectHome,
     ],
   );
 

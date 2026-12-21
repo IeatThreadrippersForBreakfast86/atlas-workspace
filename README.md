@@ -8,12 +8,18 @@ No cloud account, no build step for the user on the phone, and no photo upload t
 
 **Static preview:** <https://ieatthreadrippersforbreakfast86.github.io/atlas-workspace/> hosts the web UI on GitHub Pages. GitHub Pages cannot run the Node hub, so that page runs the apps on the device and shows no hosts. Run the workspace from this repository to use host jobs.
 
+**LAN app:** `android/` and `ios/` wrap the same UI with Capacitor. The app pairs with a hub on your local network, saves the hub address, and includes a link-speed check. See [Run the phone app over LAN](#run-the-phone-app-over-lan).
+
+**Link speed:** use **50 Mbps measured throughput or more between the phone and the hub, with 100 Mbps or more for full-size photos**. See [Link speed guide](#link-speed-guide).
+
 ## What is in this repository
 
 - **Hub** (`src/server`): one small Node server for the room. It serves the web UI, accepts WebSocket connections, tracks screens and hosts, picks a host for each job, and relays JSON control messages and binary data frames.
 - **Host agent** (`src/agent`): a Node CLI for a computer. It reports the CPU, threads, memory and GPU to the hub, receives jobs and runs each one in a fresh worker thread.
 - **Kernels** (`src/kernels`): pure compute code shared by the Node worker and the browser worker. This repository ships `image.effect` (three photo looks) and `compute.primes` (a prime-count sieve).
 - **App SDK** (`src/sdk`): `AtlasClient`, `AtlasRuntime`, `defineAtlasApp`. Wrapped apps call `runtime.wrap(app).run(task, options)` and get back the result plus which runner did the work, compute time, handoff time and the job id.
+- **LAN helpers** (`src/lan.ts`, `src/sdk/link-probe.ts`): hub address normalization, link grading and the `measureHubLink` probe. The hub answers `/api/link-probe` with 2 MiB down and accepts 2 MiB up.
+- **Phone app shells** (`android/`, `ios/`, `capacitor.config.ts`): Capacitor 9 projects that load the built UI from inside the app and pair with a hub over LAN. The pairing screen appears when no hub is saved.
 - **Web workspace** (`web`): a React dashboard plus two wrapped demo apps:
   - **Pixel Lab** (`image.effect`): the photo stays on the screen; raw RGBA pixels go to the host in one binary frame. It returns the finished pixels with a before/after compare slider and a Save PNG button.
   - **Prime Sprint** (`compute.primes`): races the host against an on-device browser worker with the same kernel. Both runners return the same prime count and checksum, so the timing comparison is easy to trust.
@@ -77,6 +83,82 @@ GitHub Pages serves static files only. It cannot run the Node hub, and an HTTPS 
 
 `.github/workflows/pages.yml` builds `dist/web` with `vite build --mode pages` and deploys it with `actions/deploy-pages`. The hub build (`npm run build`) is unchanged and serves the same UI at the site root.
 
+## Run the phone app over LAN
+
+The `android/` and `ios/` projects wrap the web UI in a Capacitor 9 shell. The UI and its assets are bundled inside the app. The app does not load the UI from the internet or from the hub: it opens a pairing screen, connects to the hub on the LAN, then opens one WebSocket to it.
+
+**Build requirements**
+
+- Node.js 24 or newer for the mobile build. The hub itself still runs on Node.js 22 or newer.
+- Android: Android Studio 2026.1.4 or newer with Android SDK 37. The app runs on Android 8.0 (API 26) or newer.
+- iOS: macOS with Xcode 27 or newer. The app runs on iOS 16 or newer.
+
+**Start a hub**
+
+On the computer that will run the hub and the host agent:
+
+```bash
+npm install
+npm run build
+npm run demo
+```
+
+The hub prints a Network workspace address, for example `http://192.168.1.20:3000`.
+
+**Build and open the app**
+
+```bash
+npm install
+npm run app:sync      # build the web UI and copy it into android/ and ios/
+npm run app:android   # build, sync and open Android Studio
+npm run app:ios       # build, sync and open Xcode (macOS only)
+```
+
+In Android Studio or Xcode, select a phone or emulator on the same Wi-Fi and press Run. The first build can take a few minutes while Gradle or Xcode downloads its tools. `npm run build` builds the web UI for the hub; it does not copy files into the native projects. Use `npm run app:sync` after web changes.
+
+**Pair the app with the hub**
+
+1. Open Atlas on the phone. The first screen asks for the hub address.
+2. Type the Network address, for example `192.168.1.20:3000`. If you omit the port, Atlas uses 3000. For an HTTPS hub, type the full address with `https://`; the app then uses `wss://` for the socket.
+3. The room code is optional. Leave it empty to join the hub's home room. If you enter a code, Atlas checks it against the hub before saving.
+4. Press Connect. Atlas saves the hub address on this device and joins the room. On the next launch it reconnects by itself.
+
+The **Network** page shows the saved hub, a **Check link** button and a **Change hub** button. The link check measures this phone's link to the hub, not the hub-to-host link. If the hub restarts with a new room code, the app offers a **Reconnect to this hub** button that clears the old code and joins the home room again.
+
+**What the app allows on the network**
+
+- Android uses `androidScheme: "http"` and a network security config that permits cleartext traffic. This lets the WebView open `ws://` and `http://` LAN addresses without mixed-content blocks.
+- iOS allows local networking through `NSAppTransportSecurity` / `NSAllowsLocalNetworking` and declares `NSLocalNetworkUsageDescription`.
+- The hub's read-only endpoints send `Access-Control-Allow-Origin: *` so the app (origin `http://localhost`) can read `/api/info` and run the link probe.
+- Plain HTTP/WS means no encryption and no app authentication. Use it only on a network you trust.
+
+**Test the app flow in a desktop browser**
+
+Open the hub page with `?app=1` on a computer, for example `http://localhost:3000/?app=1`. The same pairing screen appears. You can also prefill a hub with `?app=1&hub=http://192.168.1.20:3000&room=CODE`. This is a development aid; the app uses the same code path.
+
+## Link speed guide
+
+**Recommendation: keep at least 50 Mbps of measured throughput between the phone and the hub, and aim for 100 Mbps or more.** Use the result from **Network → Check link**, not the link rate shown in Wi-Fi settings. Wi-Fi link rates are signalling rates; real throughput is often half of that number or less.
+
+Pixel Lab sends the image to the host and gets the finished image back. It scales the photo to at most 1280 px on the longest edge and moves raw RGBA pixels (4 bytes per pixel) in each direction. It does not compress the pixels.
+
+| Measured link (slower direction) | Worst-case 1280 × 1280 photo (13.1 MB round trip) | Typical 1280 × 960 photo (9.8 MB round trip) | Result in Pixel Lab |
+| --- | --- | --- | --- |
+| 100 Mbps | ~1.0 s transfer | ~0.8 s transfer | Smooth |
+| 50 Mbps | ~2.1 s transfer | ~1.6 s transfer | Ready (minimum) |
+| 20 Mbps | ~5.2 s transfer | ~3.9 s transfer | Slow |
+| 10 Mbps | ~10.5 s transfer | ~7.9 s transfer | Too slow |
+
+- **Minimum: 50 Mbps.** At this speed a full-size photo finishes its transfer in about 2 seconds or less and the app still feels responsive. Add about 0.2–1 s for compute on the host.
+- **Best: 100 Mbps or more.** This brings a full-size photo round trip to about 1 second and makes changing looks feel quick.
+- **Reply time:** keep it under about 10 ms. Higher reply time adds delay to every handoff. The link check reports the best of three health checks.
+- **Wi-Fi band:** use 5 GHz (Wi-Fi 5 / 802.11ac or Wi-Fi 6) or 6 GHz. 2.4 GHz Wi-Fi 4 often delivers less than 50 Mbps in real use and is more prone to stalls. A wired Ethernet connection for the computer is always good.
+- **Two Wi-Fi hops:** if both the hub and the host computer use Wi-Fi, pixels cross the air twice in each direction. Connect the host to the hub by Ethernet, or run the agent on the same computer as the hub, when you can.
+- **Prime Sprint** sends no image data, only small control messages. It works on almost any working link; speed matters much more for photo jobs.
+- **Not enough speed?** Stay on 5 GHz, move closer to the router, reduce interference, or use a smaller photo. The current apps send still images, not video. Live video frames would need a much higher target (about 1 Gbps for raw 1080p60), so revisit this guide before adding video.
+
+The link check sends 2 MiB from the hub to the screen and 2 MiB back, then grades the slower direction. Results depend on Wi-Fi conditions at that moment.
+
 ### Options
 
 | Process | Options | Environment |
@@ -85,7 +167,7 @@ GitHub Pages serves static files only. It cannot run the Node hub, and an HTTPS 
 | `npm run agent` | `--hub <url>`, `--room <code>`, `--name <name>`, `--gpu <label>`, `--max-jobs <n>` | `ATLAS_HUB`, `ATLAS_ROOM`, `ATLAS_HOST_NAME`, `ATLAS_GPU` |
 | `npm run demo` | `--port`, `--room`, `--name <host name>` | same as above |
 
-The hub exposes two read-only endpoints: `GET /api/health` and `GET /api/info`. The info endpoint includes `lanUrls`, the LAN addresses of the hub. When the dashboard is opened on `localhost`, the invite dialog and Network page use the first LAN URL for the phone link and the agent command so another device can reach the hub.
+The hub exposes `GET /api/health`, `GET /api/info` and the link probe (`GET`, `POST` and `OPTIONS /api/link-probe`). The info endpoint includes `lanUrls`, the LAN addresses of the hub. When the dashboard is opened on `localhost`, the invite dialog and Network page use the first LAN URL for the phone link and the agent command so another device can reach the hub. These API routes send `Access-Control-Allow-Origin: *` so the native app (origin `http://localhost`) can read them from a LAN hub. The probe routes are read-only or discard the upload; they do not change room state.
 
 ## Build an app
 
@@ -186,6 +268,8 @@ The JSON header is `{ "jobId": "...", "purpose": "input" | "output", "bytes": <b
 
 Atlas is built for a **trusted local network**. It does not encrypt traffic, and it does not authenticate hosts or screens. A wrong room code is rejected, but the hub treats a hello with no room code as the home room, and the code is short. So the room code routes invite links; it is not authentication. The hub does validate message shapes, payload limits, binary frame sizes and job ownership, but it is not a security boundary against a hostile device on the same network. Do not expose a hub directly to the internet. If you need to cross an untrusted network, put the hub behind a TLS reverse proxy or a private tunnel and add authentication in front of it.
 
+The native app also keeps plain HTTP/WS on purpose. Android uses `androidScheme: "http"` with cleartext traffic, and iOS allows local networking in `Info.plist`. This is what lets the app talk to `http://192.168.x.x:3000`. Use it only on a trusted LAN. If you point the app at a hub behind HTTPS, enter the full `https://` address; the app then uses `wss://` for the socket.
+
 Host kernels run in worker threads with a memory cap, a timeout and cancellation, not in a hardened sandbox. Only run the agent on a computer you control, and only load apps whose code you trust. The hub itself does no heavy computation: it only schedules, tracks state and forwards frames.
 
 ## Project layout
@@ -193,17 +277,20 @@ Host kernels run in worker threads with a memory cap, a timeout and cancellation
 ```
 src/
   protocol.ts          wire types, catalogs, limits, binary frame codec
+  lan.ts               LAN address helpers, link score thresholds, shared types
   kernels/             image.ts, primes.ts, index.ts (shared kernel entry point)
   server/              hub.ts (room + scheduler + relay), app.ts (HTTP/WS), index.ts (CLI)
   agent/               index.ts (CLI + connection), runner.ts (worker threads), worker.ts
-  sdk/                 index.ts (AtlasClient, AtlasRuntime, defineAtlasApp)
+  sdk/                 index.ts (AtlasClient, AtlasRuntime, defineAtlasApp), link-probe.ts (measureHubLink)
 web/
-  components/          dashboard pages, Pixel Lab, Prime Sprint, panels and modals
+  components/          dashboard pages, pairing screen, link check, Pixel Lab, Prime Sprint, panels and modals
   lib/                 context, router, local runtime, workers, formatting helpers
   workers/             local.worker.ts (browser fallback worker)
   styles.css           design system and responsive layout
-tests/                 protocol, kernels, SDK and hub integration tests (Vitest)
+tests/                 protocol, LAN helpers, link probe, kernels, SDK and hub integration tests (Vitest)
 scripts/demo.mjs       one-command local hub + host demo
+android/, ios/         Capacitor 9 native shells (Android 8+ / iOS 16+)
+capacitor.config.ts    App id, web directory and cleartext LAN settings
 .github/workflows/     ci.yml (typecheck, test, build) and pages.yml (GitHub Pages deploy)
 ```
 
@@ -213,6 +300,9 @@ scripts/demo.mjs       one-command local hub + host demo
 | --- | --- |
 | `npm run build` | Build the server, agent and worker with tsup, then the web UI with Vite into `dist/`. |
 | `npm run build:pages` | Build the web UI for GitHub Pages in static preview mode. |
+| `npm run app:sync` | Build the web UI and copy it into the Android and iOS projects. |
+| `npm run app:android` | Build, sync and open the Android project in Android Studio. |
+| `npm run app:ios` | Build, sync and open the iOS project in Xcode (macOS only). |
 | `npm run demo` | Start a hub and a host agent on this computer. |
 | `npm run dev` | Build, then start the demo. |
 | `npm run hub` | Start only the hub. |
@@ -223,7 +313,9 @@ scripts/demo.mjs       one-command local hub + host demo
 
 ## Current limits and next steps
 
-- Discovery is manual: open the invite link or type the hub address. There is no mDNS/QR discovery yet.
+- App pairing is manual: type the hub address (and an optional room code) on the pairing screen. The app does not search the LAN with mDNS or UDP broadcast yet, and there is no QR scanner.
+- The native shells use Capacitor's default icons and splash screens, a cleartext policy for LAN use, and no store signing or release pipeline yet. Build and run them in Android Studio or Xcode.
+- The link speed guide covers the current still-image pipeline. Add a new measurement and target before adding live video or larger images.
 - Two reference kernels and two wrapped apps ship today. New apps are added in-tree across the protocol catalog and web UI; there is no external plugin loader yet.
 - `src/sdk` is a source-level SDK inside this repository, not a published package.
 - The hub serves plain HTTP/WS. For use beyond a trusted LAN, add TLS and authentication at the proxy.

@@ -10,6 +10,7 @@ import { InviteModal } from "./components/InviteModal";
 import { AtlasLogo } from "./components/Logo";
 import { NetworkView } from "./components/NetworkView";
 import { Overview } from "./components/Overview";
+import { PairingScreen } from "./components/PairingScreen";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 
@@ -64,22 +65,41 @@ function Splash({ error }: { error?: string }) {
   );
 }
 
-function FatalInvite({ homeUrl }: { homeUrl: string }) {
+function FatalInvite({
+  homeUrl,
+  appMode = false,
+  onReconnectHome,
+}: {
+  homeUrl: string;
+  appMode?: boolean;
+  onReconnectHome?: () => void;
+}) {
   return (
     <div className="splash">
       <div className="splash__glow" aria-hidden="true" />
       <div className="fatal-card">
         <AtlasLogo />
         <span className="eyebrow">Invite not valid</span>
-        <h1>This invite link does not match this hub.</h1>
+        <h1>
+          {appMode
+            ? "This room code no longer matches this hub."
+            : "This invite link does not match this hub."}
+        </h1>
         <p>
-          Room codes change when the hub restarts, or when a different workspace is running. Ask
-          for a fresh link, or open the hub's home workspace.
+          {appMode
+            ? "The hub may have restarted with a new room code. Reconnect to join its home room again."
+            : "Room codes change when the hub restarts, or when a different workspace is running. Ask for a fresh link, or open the hub's home workspace."}
         </p>
         <div className="fatal-card__actions">
-          <a className="btn btn--primary btn--lg" href={homeUrl}>
-            Open home workspace <ArrowRight size={16} />
-          </a>
+          {appMode ? (
+            <button type="button" className="btn btn--primary btn--lg" onClick={onReconnectHome}>
+              Reconnect to this hub <ArrowRight size={16} />
+            </button>
+          ) : (
+            <a className="btn btn--primary btn--lg" href={homeUrl}>
+              Open home workspace <ArrowRight size={16} />
+            </a>
+          )}
         </div>
       </div>
     </div>
@@ -87,7 +107,7 @@ function FatalInvite({ homeUrl }: { homeUrl: string }) {
 }
 
 export default function App() {
-  const { state, client, homeUrl, staticPreview } = useAtlas();
+  const { state, client, homeUrl, staticPreview, appMode, reconnectHome } = useAtlas();
   const [route, navigate] = useRoute();
   const [inviteOpen, setInviteOpen] = useState(false);
   const key = routeKey(route);
@@ -100,10 +120,14 @@ export default function App() {
   const closeInvite = useCallback(() => setInviteOpen(false), []);
 
   const fatalError = state.error && FATAL_INVITE_CODES.has(state.error.code) ? state.error : null;
-  if (fatalError) {
+  if (fatalError && !appMode) {
     return <FatalInvite homeUrl={homeUrl} />;
   }
+  if (fatalError && appMode && state.snapshot) {
+    return <FatalInvite homeUrl={homeUrl} appMode onReconnectHome={reconnectHome} />;
+  }
   if (!state.snapshot) {
+    if (appMode) return <PairingScreen />;
     return <Splash error={state.error?.message} />;
   }
 

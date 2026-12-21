@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
+import { LINK_GUIDE, LINK_PROBE_MAX_BYTES } from "../src/lan";
 import { createAtlasServer, type AtlasServer } from "../src/server/app";
 import {
   PROTOCOL_VERSION,
@@ -182,6 +183,51 @@ describe("Atlas hub integration", () => {
 
     expect((await fetch(`http://127.0.0.1:${port}/api/nope`)).status).toBe(404);
     expect((await fetch(`http://127.0.0.1:${port}/`, { method: "POST" })).status).toBe(404);
+  });
+
+  it("serves a CORS link probe for native app checks", async () => {
+    const info = await fetch(`http://127.0.0.1:${port}/api/info`, {
+      headers: { Origin: "http://localhost" },
+    });
+    expect(info.headers.get("access-control-allow-origin")).toBe("*");
+
+    const preflight = await fetch(`http://127.0.0.1:${port}/api/link-probe`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: "http://localhost",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+    expect(preflight.headers.get("access-control-allow-methods")).toContain("POST");
+    expect(preflight.headers.get("access-control-allow-headers")).toContain("Content-Type");
+
+    const down = await fetch(`http://127.0.0.1:${port}/api/link-probe`);
+    expect(down.status).toBe(200);
+    expect(down.headers.get("access-control-allow-origin")).toBe("*");
+    expect(down.headers.get("content-length")).toBe(String(LINK_GUIDE.probeBytes));
+    expect((await down.arrayBuffer()).byteLength).toBe(LINK_GUIDE.probeBytes);
+
+    const up = await fetch(`http://127.0.0.1:${port}/api/link-probe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: Buffer.alloc(4096, 7),
+    });
+    expect(up.status).toBe(200);
+    expect(await up.json()).toEqual({ ok: true, bytes: 4096 });
+
+    const tooBig = await fetch(`http://127.0.0.1:${port}/api/link-probe`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(LINK_PROBE_MAX_BYTES + 1),
+      },
+      body: Buffer.alloc(LINK_PROBE_MAX_BYTES + 1),
+    });
+    expect(tooBig.status).toBe(413);
+    expect((await fetch(`http://127.0.0.1:${port}/api/link-probe`, { method: "PUT" })).status).toBe(405);
   });
 
   it("rejects clients and hosts with the wrong room or protocol", async () => {

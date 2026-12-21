@@ -1,3 +1,28 @@
+export {
+  LINK_PROBE_BYTES,
+  LinkProbeError,
+  measureHubLink,
+  type LinkProbeProgress,
+  type LinkProbeStage,
+  type LinkSample,
+  type MeasureHubLinkOptions,
+} from "./link-probe";
+export {
+  DEFAULT_HUB_PORT,
+  LINK_GUIDE,
+  assessLink,
+  formatMbps,
+  hubSocketUrl,
+  normalizeHubUrl,
+  normalizeRoomCode,
+  parseHubConfig,
+  photoTransferSeconds,
+  type HubConfig,
+  type LinkAssessment,
+  type LinkGrade,
+  type LinkMeasurement,
+  type LinkTone,
+} from "../lan";
 import {
   ACTION_SPECS,
   PROTOCOL_VERSION,

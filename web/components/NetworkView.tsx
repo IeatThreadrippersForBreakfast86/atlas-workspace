@@ -14,6 +14,7 @@ import { useAtlas } from "../lib/atlas-context";
 import { copyToClipboard } from "../lib/clipboard";
 import { formatBytes, formatClock, formatMs, formatPercent, platformLabel, truncate } from "../lib/format";
 import { useToast } from "../lib/toast";
+import { LinkCheckPanel } from "./LinkCheckPanel";
 import { ScreenIcon } from "./Sidebar";
 
 function Meter({
@@ -270,6 +271,8 @@ export function NetworkView() {
         </ol>
       </section>
       )}
+
+      {!staticPreview ? <LinkCheckPanel /> : null}
 
       <section className="section">
         <div className="section-head">

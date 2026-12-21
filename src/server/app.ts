@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { LINK_GUIDE, LINK_PROBE_MAX_BYTES } from "../lan";
 import { ATLAS_VERSION, PROTOCOL_VERSION } from "../protocol";
 import { AtlasHub } from "./hub";
 
@@ -59,15 +61,61 @@ function lanAddresses(): string[] {
   return [...new Set(addresses)];
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+// The native app's WebView runs on http://localhost and calls the LAN hub by IP.
+// Only read-only and link-probe routes answer cross-origin requests.
+const CORS_ORIGIN = { "Access-Control-Allow-Origin": "*" };
+let linkProbePayload: Buffer | null = null;
+
+function probePayload(): Buffer {
+  if (!linkProbePayload) linkProbePayload = randomBytes(LINK_GUIDE.probeBytes);
+  return linkProbePayload;
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown, extraHeaders: Record<string, string> = {}): void {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(payload),
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    ...CORS_ORIGIN,
+    ...extraHeaders,
   });
   res.end(payload);
+}
+
+function sendProbeOptions(res: ServerResponse): void {
+  res.writeHead(204, {
+    ...CORS_ORIGIN,
+    "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "600",
+    "Content-Length": "0",
+  });
+  res.end();
+}
+
+class ProbeUploadTooLarge extends Error {}
+
+/** Count an upload without storing it. */
+function countUpload(req: IncomingMessage, limit: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let bytes = 0;
+    let settled = false;
+    const finish = (action: () => void) => {
+      if (settled) return;
+      settled = true;
+      action();
+    };
+    req.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      bytes += chunk.byteLength;
+      if (bytes > limit) finish(() => reject(new ProbeUploadTooLarge("Upload is too large.")));
+    });
+    req.on("end", () => finish(() => resolve(bytes)));
+    req.on("aborted", () => finish(() => reject(new Error("Upload aborted."))));
+    req.on("error", (error) => finish(() => reject(error)));
+  });
 }
 
 async function serveStatic(
@@ -179,6 +227,47 @@ export function createAtlasServer(options: CreateAtlasServerOptions = {}): Atlas
         lanUrls: lanAddresses().map((ip) => `http://${ip}:${port}`),
         serverTime: Date.now(),
       });
+      return;
+    }
+
+    if (pathname === "/api/link-probe") {
+      if (req.method === "OPTIONS") {
+        sendProbeOptions(res);
+        return;
+      }
+      if (req.method === "GET" || req.method === "HEAD") {
+        const payload = probePayload();
+        res.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": payload.byteLength,
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          ...CORS_ORIGIN,
+        });
+        if (req.method === "HEAD") res.end();
+        else res.end(payload);
+        return;
+      }
+      if (req.method === "POST") {
+        const declared = Number(req.headers["content-length"]);
+        if (Number.isFinite(declared) && declared > LINK_PROBE_MAX_BYTES) {
+          sendJson(res, 413, { error: "Upload is larger than 8 MB." });
+          req.resume();
+          return;
+        }
+        try {
+          const bytes = await countUpload(req, LINK_PROBE_MAX_BYTES);
+          sendJson(res, 200, { ok: true, bytes });
+        } catch (error) {
+          if (error instanceof ProbeUploadTooLarge) {
+            sendJson(res, 413, { error: "Upload is larger than 8 MB." });
+          } else {
+            sendJson(res, 400, { error: "Upload failed." });
+          }
+        }
+        return;
+      }
+      sendJson(res, 405, { error: "Method not allowed" }, { Allow: "GET, HEAD, POST, OPTIONS" });
       return;
     }
 
