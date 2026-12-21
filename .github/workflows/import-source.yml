@@ -18,11 +18,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Rebuild and verify the source archive
+      - name: Download and verify the source archive
         run: |
           set -euo pipefail
-          ls -l .atlas-sync
-          cat .atlas-sync/part-* | base64 -d > /tmp/atlas-source.tar.xz
+          PAGE_URL="https://tmpfiles.org/w3AHkkweCFUl/atlas-final.tar.xz"
+          PAGE="$(curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "$PAGE_URL")"
+          LINK="$(printf '%s' "$PAGE" | grep -oE 'https://tmpfiles\.org/dl/[0-9.a-f]+/w3AHkkweCFUl/atlas-final\.tar\.xz' | head -1)"
+          test -n "$LINK"
+          echo "Fetching source archive"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "$LINK" -o /tmp/atlas-source.tar.xz
           echo "fe5907a889d8f73e1a776e13ab02d2649050dee79d76711dbaea6ca8cf996051  /tmp/atlas-source.tar.xz" | sha256sum -c -
           tar -tJf /tmp/atlas-source.tar.xz | wc -l
           tar -xJf /tmp/atlas-source.tar.xz -C .
