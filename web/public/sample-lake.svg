@@ -1,0 +1,261 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#142a4a"/>
+      <stop offset="0.3" stop-color="#33577a"/>
+      <stop offset="0.58" stop-color="#b07d7c"/>
+      <stop offset="0.8" stop-color="#f1ad78"/>
+      <stop offset="1" stop-color="#ffdca0"/>
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff4cf" stop-opacity="0.98"/>
+      <stop offset="0.22" stop-color="#ffd88f" stop-opacity="0.68"/>
+      <stop offset="0.58" stop-color="#ffb36b" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#ffb36b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#efb68a"/>
+      <stop offset="0.1" stop-color="#94a5a4"/>
+      <stop offset="0.34" stop-color="#356d82"/>
+      <stop offset="0.7" stop-color="#153f55"/>
+      <stop offset="1" stop-color="#091f2e"/>
+    </linearGradient>
+    <linearGradient id="farMountain" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a87a6"/>
+      <stop offset="0.55" stop-color="#53648a"/>
+      <stop offset="1" stop-color="#344a6d"/>
+    </linearGradient>
+    <linearGradient id="midMountain" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2d5d76"/>
+      <stop offset="1" stop-color="#132f43"/>
+    </linearGradient>
+    <linearGradient id="nearCliff" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a4254"/>
+      <stop offset="1" stop-color="#0a1e29"/>
+    </linearGradient>
+    <linearGradient id="shore" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#17382f"/>
+      <stop offset="1" stop-color="#07171b"/>
+    </linearGradient>
+    <linearGradient id="sunTrail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe1a5" stop-opacity="0.82"/>
+      <stop offset="0.5" stop-color="#ffc477" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffc477" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="warmFacet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd39c" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#e28d6f" stop-opacity="0.3"/>
+    </linearGradient>
+    <filter id="blurSoft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <filter id="blurSofter" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+    <filter id="blurTiny" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="11" stitchTiles="stitch"/>
+      <feColorMatrix type="matrix" values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 0.55 0"/>
+    </filter>
+    <clipPath id="lakeClip">
+      <rect x="0" y="542" width="1200" height="358"/>
+    </clipPath>
+    <g id="pine">
+      <rect x="-5" y="-72" width="10" height="72" fill="#07161a"/>
+      <path d="M0 -305 L-30 -236 L-13 -239 L-47 -164 L-21 -168 L-63 -86 L-27 -92 L-76 0 L76 0 L27 -92 L63 -86 L21 -168 L47 -164 L13 -239 L30 -236 Z"/>
+    </g>
+  </defs>
+
+  <!-- Sky -->
+  <rect width="1200" height="900" fill="url(#sky)"/>
+  <circle cx="838" cy="420" r="360" fill="url(#sunGlow)"/>
+  <circle cx="838" cy="420" r="46" fill="#fff4d3"/>
+  <circle cx="838" cy="420" r="62" fill="#ffe3a9" opacity="0.3" filter="url(#blurSoft)"/>
+
+  <!-- Clouds -->
+  <g filter="url(#blurSofter)">
+    <ellipse cx="210" cy="160" rx="250" ry="34" fill="#f3b6a0" opacity="0.34"/>
+    <ellipse cx="520" cy="118" rx="280" ry="28" fill="#c6b3c6" opacity="0.26"/>
+    <ellipse cx="950" cy="150" rx="260" ry="30" fill="#f0b596" opacity="0.32"/>
+    <ellipse cx="690" cy="266" rx="360" ry="42" fill="#ffd5a6" opacity="0.5"/>
+    <ellipse cx="305" cy="318" rx="300" ry="34" fill="#ffbe8e" opacity="0.36"/>
+    <ellipse cx="1030" cy="330" rx="240" ry="34" fill="#ffd09a" opacity="0.5"/>
+  </g>
+  <g filter="url(#blurSoft)" opacity="0.55">
+    <path d="M430 236 C 500 198, 610 202, 680 228 C 738 214, 800 226, 832 248 C 760 266, 620 268, 540 258 C 490 262, 448 252, 430 236 Z" fill="#ffe0b8"/>
+    <path d="M60 252 C 130 226, 230 226, 310 246 C 260 266, 150 268, 60 252 Z" fill="#ffcf9d" opacity="0.7"/>
+  </g>
+
+  <!-- Birds -->
+  <g fill="none" stroke="#182d42" stroke-width="3" stroke-linecap="round" opacity="0.75">
+    <path d="M455 190 q 11 -11 22 0 q 11 -11 22 0"/>
+    <path d="M515 160 q 8 -8 16 0 q 8 -8 16 0"/>
+    <path d="M596 198 q 7 -7 14 0 q 7 -7 14 0"/>
+  </g>
+
+  <!-- Far mountains -->
+  <path d="M0 520 L0 448 L92 420 L162 436 L246 382 L306 410 L380 368 L452 420 L522 398 L606 448 L692 430 L760 542 Z" fill="url(#farMountain)" opacity="0.86"/>
+  <path d="M246 382 L272 398 L254 404 L240 394 L226 404 L208 400 Z" fill="#f6dfd0" opacity="0.72"/>
+  <path d="M380 368 L404 386 L386 392 L372 382 L358 392 L340 388 Z" fill="#f7e2d2" opacity="0.7"/>
+
+  <!-- Main peaks on the right -->
+  <path d="M560 548 L690 462 L760 420 L846 348 L928 292 L990 346 L1046 318 L1128 402 L1200 378 L1200 560 L560 560 Z" fill="url(#farMountain)"/>
+  <path d="M928 292 L990 346 L1046 318 L1128 402 L1200 378 L1200 560 L960 560 L902 426 L846 348 Z" fill="#354b70" opacity="0.55"/>
+  <!-- Sunlit faces -->
+  <path d="M846 348 L902 426 L854 478 L790 510 L760 420 Z" fill="url(#warmFacet)" opacity="0.72"/>
+  <path d="M928 292 L902 426 L960 560 L960 380 Z" fill="url(#warmFacet)" opacity="0.65"/>
+  <path d="M1046 318 L1002 446 L1058 560 L1080 430 Z" fill="url(#warmFacet)" opacity="0.42"/>
+  <path d="M1128 402 L1096 500 L1160 560 L1200 378 Z" fill="#243a5a" opacity="0.55"/>
+  <!-- Snow caps -->
+  <g fill="#fff1e4">
+    <path d="M928 292 L964 320 L946 332 L930 318 L912 334 L892 326 Z" opacity="0.92"/>
+    <path d="M1046 318 L1074 340 L1058 348 L1044 338 L1028 350 L1012 342 Z" opacity="0.88"/>
+    <path d="M846 348 L868 370 L848 378 L834 366 L816 380 L802 372 Z" opacity="0.85"/>
+    <path d="M1128 402 L1148 420 L1134 428 L1120 420 L1108 428 Z" opacity="0.76"/>
+  </g>
+
+  <!-- Middle ridges -->
+  <path d="M0 560 L0 500 L118 470 L214 492 L330 444 L432 488 L548 464 L666 510 L760 486 L880 530 L1010 472 L1112 506 L1200 486 L1200 580 L0 580 Z" fill="url(#midMountain)"/>
+  <path d="M880 530 L1010 472 L1052 500 L1002 548 L912 560 Z" fill="#3e7386" opacity="0.45"/>
+  <path d="M330 444 L432 488 L400 522 L338 540 L280 512 L250 486 Z" fill="#356a7d" opacity="0.4"/>
+
+  <!-- Near cliff, right side -->
+  <path d="M858 904 L880 650 L916 598 L982 566 L1068 524 L1144 498 L1200 486 L1200 904 Z" fill="url(#nearCliff)"/>
+  <path d="M916 598 L982 566 L1068 524 L1144 498 L1158 548 L1082 604 L1002 642 L954 706 L900 760 Z" fill="#285368" opacity="0.55"/>
+  <path d="M982 566 L1012 612 L1082 604 L1068 524 Z" fill="#3d7182" opacity="0.35"/>
+
+  <!-- Lake -->
+  <rect x="0" y="542" width="1200" height="358" fill="url(#lake)"/>
+  <g clip-path="url(#lakeClip)">
+    <!-- Reflected peaks -->
+    <g opacity="0.36" filter="url(#blurTiny)">
+      <path d="M560 550 L690 622 L760 656 L846 718 L928 768 L990 720 L1046 742 L1128 664 L1200 686 L1200 556 Z" fill="#233c5c"/>
+      <path d="M846 718 L902 650 L854 610 L790 580 L760 656 Z" fill="#ffbf86" opacity="0.7"/>
+      <path d="M928 768 L902 646 L960 560 L960 720 Z" fill="#ffc48c" opacity="0.5"/>
+    </g>
+    <!-- Distant shore line reflection -->
+    <g opacity="0.45">
+      <path d="M330 558 L338 604 L400 590 L432 560 Z" fill="#1b3e4c"/>
+      <path d="M880 560 L912 678 L982 704 L1010 594 L1068 610 L1144 688 L1200 712 L1200 560 Z" fill="#0b2533"/>
+    </g>
+
+    <!-- Sun trail on water -->
+    <path d="M838 552 C 780 610, 748 722, 704 900 L 954 900 C 922 730, 892 610, 838 552 Z" fill="url(#sunTrail)" opacity="0.55" filter="url(#blurSoft)"/>
+    <g fill="#ffe2aa">
+      <ellipse cx="838" cy="562" rx="48" ry="4" opacity="0.85"/>
+      <ellipse cx="836" cy="582" rx="66" ry="5" opacity="0.75"/>
+      <ellipse cx="840" cy="606" rx="84" ry="5.5" opacity="0.68"/>
+      <ellipse cx="832" cy="636" rx="104" ry="6" opacity="0.58"/>
+      <ellipse cx="842" cy="672" rx="130" ry="7" opacity="0.5"/>
+      <ellipse cx="830" cy="714" rx="158" ry="8" opacity="0.4"/>
+      <ellipse cx="844" cy="764" rx="186" ry="9" opacity="0.32"/>
+      <ellipse cx="828" cy="826" rx="222" ry="10" opacity="0.24"/>
+      <ellipse cx="840" cy="884" rx="250" ry="11" opacity="0.16"/>
+    </g>
+    <g fill="#ffe8bf" opacity="0.55">
+      <rect x="792" y="574" width="42" height="3" rx="1.5"/>
+      <rect x="854" y="594" width="58" height="3" rx="1.5"/>
+      <rect x="730" y="624" width="54" height="3.5" rx="1.75"/>
+      <rect x="866" y="650" width="70" height="3.5" rx="1.75"/>
+      <rect x="760" y="690" width="62" height="4" rx="2"/>
+      <rect x="880" y="738" width="84" height="4" rx="2"/>
+      <rect x="744" y="794" width="96" height="4.5" rx="2.25"/>
+    </g>
+
+    <!-- Ripples across the lake -->
+    <g stroke="#d9edf0" stroke-linecap="round" fill="none">
+      <path d="M40 612 q 60 -5 120 0 t 120 0" stroke-width="2" opacity="0.22"/>
+      <path d="M340 646 q 48 -4 96 0 t 96 0" stroke-width="2" opacity="0.2"/>
+      <path d="M560 690 q 44 -4 88 0 t 88 0" stroke-width="2.5" opacity="0.2"/>
+      <path d="M120 726 q 70 -6 140 0 t 140 0" stroke-width="2.5" opacity="0.16"/>
+      <path d="M470 782 q 60 -5 120 0 t 120 0" stroke-width="3" opacity="0.16"/>
+      <path d="M90 836 q 86 -7 172 0 t 172 0" stroke-width="3" opacity="0.14"/>
+      <path d="M480 864 q 66 -5 132 0 t 132 0" stroke-width="3.5" opacity="0.12"/>
+    </g>
+    <g stroke="#0c2c3e" stroke-linecap="round" fill="none" opacity="0.4">
+      <path d="M520 632 q 70 -6 140 0 t 140 0" stroke-width="2.5"/>
+      <path d="M240 704 q 80 -6 160 0 t 160 0" stroke-width="3"/>
+      <path d="M610 754 q 56 -5 112 0 t 112 0" stroke-width="3"/>
+      <path d="M160 802 q 92 -7 184 0 t 184 0" stroke-width="3.5"/>
+      <path d="M420 882 q 70 -5 140 0 t 140 0" stroke-width="4"/>
+    </g>
+    <!-- Small reflected pines on the right -->
+    <g opacity="0.5" fill="#071a22">
+      <path d="M1048 688 l14 -60 l14 60 Z"/>
+      <path d="M1086 700 l18 -78 l18 78 Z"/>
+      <path d="M1128 692 l16 -66 l16 66 Z"/>
+      <path d="M1164 710 l20 -86 l20 86 Z"/>
+    </g>
+  </g>
+
+  <!-- Left shoreline and foreground -->
+  <path d="M0 606 C 80 600, 160 620, 240 654 C 330 692, 432 746, 574 904 L 0 904 Z" fill="url(#shore)"/>
+  <path d="M0 640 C 96 640, 196 684, 284 736 C 350 776, 402 838, 442 904 L 306 904 C 276 838, 208 784, 126 752 C 76 734, 36 722, 0 720 Z" fill="#234136" opacity="0.7"/>
+  <path d="M0 724 C 100 728, 192 780, 254 860 L 264 904 L 0 904 Z" fill="#0b1d21"/>
+
+  <!-- Warm cabin on far left shore -->
+  <g transform="translate(292 566)">
+    <rect x="0" y="30" width="76" height="46" fill="#2a2320"/>
+    <path d="M-10 32 L38 0 L86 32 Z" fill="#15191c"/>
+    <rect x="14" y="44" width="18" height="18" fill="#ffc86f"/>
+    <rect x="48" y="44" width="14" height="16" fill="#f5a64f" opacity="0.85"/>
+    <rect x="36" y="56" width="8" height="20" fill="#121416"/>
+    <rect x="62" y="6" width="6" height="20" fill="#15191c"/>
+    <ellipse cx="38" cy="90" rx="70" ry="7" fill="#ffbe6a" opacity="0.22" filter="url(#blurTiny)"/>
+  </g>
+
+  <!-- Pines: left foreground -->
+  <g fill="#0c232a">
+    <use href="#pine" transform="translate(40 716) scale(1.28)"/>
+    <use href="#pine" transform="translate(124 742) scale(1.02)" fill="#102c34"/>
+    <use href="#pine" transform="translate(202 768) scale(0.78)" fill="#0c232a"/>
+    <use href="#pine" transform="translate(270 792) scale(0.56)" fill="#14343c"/>
+    <use href="#pine" transform="translate(332 812) scale(0.38)" fill="#0c232a"/>
+  </g>
+  <!-- Pines: right cliff -->
+  <g fill="#07181e">
+    <use href="#pine" transform="translate(1104 756) scale(0.74)"/>
+    <use href="#pine" transform="translate(1162 738) scale(0.96)" fill="#0a2027"/>
+    <use href="#pine" transform="translate(1196 776) scale(0.62)"/>
+    <use href="#pine" transform="translate(1058 780) scale(0.46)" fill="#0a2027"/>
+  </g>
+  <!-- Rocks right bank -->
+  <g fill="#152b32">
+    <path d="M892 904 C 912 856, 968 826, 1026 816 C 1072 808, 1110 822, 1142 848 L 1162 904 Z" fill="#0f242a"/>
+    <path d="M950 892 C 968 854, 1004 838, 1042 842 C 1062 844, 1080 858, 1088 888 Z" fill="#1c3940"/>
+    <path d="M1008 842 C 1032 826, 1070 828, 1092 850 L 1088 870 C 1066 852, 1036 850, 1014 862 Z" fill="#2c5158" opacity="0.7"/>
+  </g>
+  <!-- Reeds right -->
+  <g stroke="#0a1f24" stroke-width="3" fill="none" stroke-linecap="round">
+    <path d="M900 864 q 6 -46 -8 -84"/>
+    <path d="M920 858 q -4 -36 10 -64"/>
+    <path d="M938 848 q 12 -34 4 -64"/>
+    <path d="M884 862 q -14 -28 -10 -54"/>
+  </g>
+
+  <!-- Wildflowers and grass in the left foreground -->
+  <g stroke="#1d4437" stroke-width="3" stroke-linecap="round" fill="none">
+    <path d="M74 892 q 4 -34 18 -52"/><path d="M112 878 q -6 -26 6 -46"/>
+    <path d="M164 872 q 8 -30 24 -44"/><path d="M220 862 q -2 -22 12 -36"/>
+    <path d="M268 878 q 8 -24 22 -34"/><path d="M322 890 q -2 -22 10 -36"/>
+    <path d="M372 896 q 8 -20 20 -28"/>
+  </g>
+  <g>
+    <circle cx="95" cy="834" r="7" fill="#ffb35c"/><circle cx="95" cy="834" r="2.6" fill="#7a3b16"/>
+    <circle cx="122" cy="826" r="6" fill="#ff8b6a"/><circle cx="122" cy="826" r="2.2" fill="#7a2b1c"/>
+    <circle cx="188" cy="818" r="7" fill="#ffd36e"/><circle cx="188" cy="818" r="2.6" fill="#7a5418"/>
+    <circle cx="236" cy="820" r="5.5" fill="#ff9f7a"/><circle cx="236" cy="820" r="2" fill="#7a3320"/>
+    <circle cx="292" cy="836" r="6.5" fill="#ffc86a"/><circle cx="292" cy="836" r="2.4" fill="#7a4a18"/>
+    <circle cx="344" cy="850" r="5.5" fill="#ff9274"/><circle cx="344" cy="850" r="2" fill="#7a2d20"/>
+    <circle cx="402" cy="866" r="5" fill="#ffd884"/><circle cx="402" cy="866" r="1.8" fill="#7a571e"/>
+    <circle cx="58" cy="864" r="5" fill="#ff9a6e"/><circle cx="58" cy="864" r="1.8" fill="#7a3220"/>
+  </g>
+
+  <!-- A little atmospheric bloom near the sun -->
+  <circle cx="838" cy="420" r="128" fill="#ffe2a8" opacity="0.22" filter="url(#blurSofter)"/>
+
+  <!-- Fine film grain -->
+  <rect width="1200" height="900" filter="url(#grain)" opacity="0.24" style="mix-blend-mode: overlay"/>
+</svg>

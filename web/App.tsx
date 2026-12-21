@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ArrowRight, House, LayoutGrid, ListTree, LoaderCircle, Waypoints } from "lucide-react";
+import { useAtlas } from "./lib/atlas-context";
+import { routeKey, routePath, useRoute, type Route } from "./lib/router";
+import { ActivityView } from "./components/ActivityView";
+import { AppsView } from "./components/AppsView";
+import { ComputeLab } from "./components/ComputeLab";
+import { ImageLab } from "./components/ImageLab";
+import { InviteModal } from "./components/InviteModal";
+import { AtlasLogo } from "./components/Logo";
+import { NetworkView } from "./components/NetworkView";
+import { Overview } from "./components/Overview";
+import { Sidebar } from "./components/Sidebar";
+import { TopBar } from "./components/TopBar";
+
+const MOBILE_ITEMS: Array<{ label: string; route: Route; icon: typeof House; matches: string[] }> = [
+  { label: "Home", route: { name: "overview" }, icon: House, matches: ["overview"] },
+  { label: "Apps", route: { name: "apps" }, icon: LayoutGrid, matches: ["apps", "app"] },
+  { label: "Network", route: { name: "network" }, icon: Waypoints, matches: ["network"] },
+  { label: "Activity", route: { name: "activity" }, icon: ListTree, matches: ["activity"] },
+];
+
+function MobileNav({ route, navigate }: { route: Route; navigate: (route: Route) => void }) {
+  return (
+    <nav className="mobile-nav" aria-label="Mobile navigation">
+      {MOBILE_ITEMS.map((item) => {
+        const Icon = item.icon;
+        const active = item.matches.includes(route.name);
+        return (
+          <a
+            key={item.label}
+            href={routePath(item.route)}
+            className={`mobile-nav__item${active ? " mobile-nav__item--active" : ""}`}
+            aria-current={active ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate(item.route);
+            }}
+          >
+            <Icon size={19} strokeWidth={active ? 2.3 : 1.8} />
+            <span>{item.label}</span>
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Splash({ error }: { error?: string }) {
+  return (
+    <div className="splash">
+      <div className="splash__glow" aria-hidden="true" />
+      <div className="splash__card">
+        <AtlasLogo />
+        <span className="splash__spinner">
+          <LoaderCircle size={22} className="spin" />
+        </span>
+        <h1>Finding your workspace…</h1>
+        <p>{error ?? "Talking to the Atlas hub on this network."}</p>
+      </div>
+    </div>
+  );
+}
+
+function FatalInvite({ homeUrl }: { homeUrl: string }) {
+  return (
+    <div className="splash">
+      <div className="splash__glow" aria-hidden="true" />
+      <div className="fatal-card">
+        <AtlasLogo />
+        <span className="eyebrow">Invite not valid</span>
+        <h1>This invite link does not match this hub.</h1>
+        <p>
+          Room codes change when the hub restarts, or when a different workspace is running. Ask
+          for a fresh link, or open the hub's home workspace.
+        </p>
+        <div className="fatal-card__actions">
+          <a className="btn btn--primary btn--lg" href={homeUrl}>
+            Open home workspace <ArrowRight size={16} />
+          </a>
+          <button type="button" className="btn btn--ghost btn--lg" onClick={() => window.location.reload()}>
+            Try again
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const { state, client, homeUrl } = useAtlas();
+  const [route, navigate] = useRoute();
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const key = routeKey(route);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [key]);
+
+  const openInvite = useCallback(() => setInviteOpen(true), []);
+  const closeInvite = useCallback(() => setInviteOpen(false), []);
+
+  if (!state.snapshot) {
+    if (state.error?.code === "ROOM_NOT_FOUND") {
+      return <FatalInvite homeUrl={homeUrl} />;
+    }
+    return <Splash error={state.error?.message} />;
+  }
+
+  let view: ReactNode;
+  switch (route.name) {
+    case "overview":
+      view = <Overview navigate={navigate} onInvite={openInvite} />;
+      break;
+    case "apps":
+      view = <AppsView navigate={navigate} />;
+      break;
+    case "network":
+      view = <NetworkView />;
+      break;
+    case "activity":
+      view = <ActivityView />;
+      break;
+    case "app": {
+      const action = route.appId === "pixel-lab" ? "image.effect" : "compute.primes";
+      const hosts = client.hostsFor(route.appId, action);
+      view =
+        route.appId === "pixel-lab" ? (
+          <ImageLab hosts={hosts} navigate={navigate} />
+        ) : (
+          <ComputeLab hosts={hosts} navigate={navigate} />
+        );
+      break;
+    }
+  }
+
+  return (
+    <div className="app-shell">
+      <Sidebar route={route} navigate={navigate} />
+      <div className="app-main">
+        <TopBar route={route} onInvite={openInvite} />
+        {state.status === "reconnecting" || state.status === "connecting" ? (
+          <div className="reconnect-bar" role="status">
+            <LoaderCircle size={14} className="spin" />
+            <span>Connection to the hub was lost. Reconnecting…</span>
+          </div>
+        ) : null}
+        <main className="content" key={key}>
+          {view}
+        </main>
+        <MobileNav route={route} navigate={navigate} />
+      </div>
+      <InviteModal open={inviteOpen} onClose={closeInvite} />
+    </div>
+  );
+}
