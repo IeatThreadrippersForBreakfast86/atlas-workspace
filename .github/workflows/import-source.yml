@@ -1,0 +1,40 @@
+name: Import source
+
+on:
+  push:
+    paths:
+      - ".atlas-sync/READY"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    name: Import Atlas workspace source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Rebuild and verify the source archive
+        run: |
+          set -euo pipefail
+          ls -l .atlas-sync
+          cat .atlas-sync/part-* | base64 -d > /tmp/atlas-source.tar.xz
+          echo "4300667aa19c5fdda40d6389c2014dd31355fe99b26f62545320a5269ec22ad2  /tmp/atlas-source.tar.xz" | sha256sum -c -
+          tar -tJf /tmp/atlas-source.tar.xz | wc -l
+          tar -xJf /tmp/atlas-source.tar.xz -C .
+          rm -rf .atlas-sync
+          rm -f .github/workflows/import-source.yml
+
+      - name: Commit the imported files
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short | head -80
+          git commit -m "Import Atlas workspace source"
+          git push origin HEAD:main
