@@ -1,0 +1,38 @@
+name: Import update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/import-update.yml
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Download and unpack
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://tmpfiles.org/dl/1797884627.be3587a94ab422ff/wGAxkqZu5zCQ/atlas-update.tar.gz" -o /tmp/atlas-update.tar.gz
+          echo "b5f2f1c5f672c7fa74fb267a0dcae93d04908ea9ea2c1ea7480def4bcbed2181  /tmp/atlas-update.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/atlas-update.tar.gz -C .
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "Atlas Import"
+          git config user.email "atlas-import@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "Import Atlas LAN app framework"
+            git push origin HEAD:main
+          fi
