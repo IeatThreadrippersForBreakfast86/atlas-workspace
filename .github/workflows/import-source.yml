@@ -23,11 +23,14 @@ jobs:
           set -euo pipefail
           ls -l .atlas-sync
           cat .atlas-sync/part-* | base64 -d > /tmp/atlas-source.tar.xz
-          echo "4300667aa19c5fdda40d6389c2014dd31355fe99b26f62545320a5269ec22ad2  /tmp/atlas-source.tar.xz" | sha256sum -c -
+          echo "fe5907a889d8f73e1a776e13ab02d2649050dee79d76711dbaea6ca8cf996051  /tmp/atlas-source.tar.xz" | sha256sum -c -
           tar -tJf /tmp/atlas-source.tar.xz | wc -l
           tar -xJf /tmp/atlas-source.tar.xz -C .
           rm -rf .atlas-sync
           rm -f .github/workflows/import-source.yml
+
+      - name: Generate the package lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
       - name: Commit the imported files
         run: |
