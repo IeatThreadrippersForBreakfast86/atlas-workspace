@@ -158,7 +158,8 @@ export function PairingScreen() {
           <li>
             <Check size={14} />
             <span>
-              For smooth photo jobs, use 5 GHz Wi-Fi with at least {LINK_GUIDE.minMbps} Mbps.
+              Atlas is tuned for a {LINK_GUIDE.targetMbps} Mbps local link. Use 5 GHz Wi-Fi or
+              Ethernet; no internet is needed.
             </span>
           </li>
           <li>

@@ -10,7 +10,7 @@ No cloud account, no build step for the user on the phone, and no photo upload t
 
 **LAN app:** `android/` and `ios/` wrap the same UI with Capacitor; `desktop/` wraps it with Electron for Windows and Linux. The app pairs with a hub on your local network, saves the hub address, and includes a link-speed check. See [Run the app over LAN](#run-the-app-over-lan).
 
-**Link speed:** use **50 Mbps measured throughput or more between the phone and the hub, with 100 Mbps or more for full-size photos**. See [Link speed guide](#link-speed-guide).
+**100 Mbps LAN design:** Atlas is sized for a **100 Mbps local-only link**. Photos are capped at 1.25 megapixels so the worst-case round trip is 10 MB, inside a 1 s transfer budget on a 100 Mbps link. See [Link speed guide](#link-speed-guide).
 
 ## What is in this repository
 
@@ -18,7 +18,7 @@ No cloud account, no build step for the user on the phone, and no photo upload t
 - **Host agent** (`src/agent`): a Node CLI for a computer. It reports the CPU, threads, memory and GPU to the hub, receives jobs and runs each one in a fresh worker thread.
 - **Kernels** (`src/kernels`): pure compute code shared by the Node worker and the browser worker. This repository ships `image.effect` (three photo looks) and `compute.primes` (a prime-count sieve).
 - **App SDK** (`src/sdk`): `AtlasClient`, `AtlasRuntime`, `defineAtlasApp`. Wrapped apps call `runtime.wrap(app).run(task, options)` and get back the result plus which runner did the work, compute time, handoff time and the job id.
-- **LAN helpers** (`src/lan.ts`, `src/sdk/link-probe.ts`): hub address normalization, link grading and the `measureHubLink` probe. The hub answers `/api/link-probe` with 2 MiB down and accepts 2 MiB up.
+- **LAN helpers** (`src/lan.ts`, `src/sdk/link-probe.ts`): hub address normalization, 100 Mbps link grading, photo sizing and the `measureHubLink` probe. The hub answers `/api/link-probe` with 4 MiB down and accepts 4 MiB up.
 - **App shells** (`android/`, `ios/`, `desktop/`, `capacitor.config.ts`): Capacitor 9 projects for Android and iOS, plus an Electron 45 desktop shell for Windows and Linux. Each loads the built UI from inside the app and pairs with a hub over LAN. The pairing screen appears when no hub is saved.
 - **Web workspace** (`web`): a React dashboard plus two wrapped demo apps:
   - **Pixel Lab** (`image.effect`): the photo stays on the screen; raw RGBA pixels go to the host in one binary frame. It returns the finished pixels with a before/after compare slider and a Save PNG button.
@@ -162,26 +162,33 @@ Open the hub page with `?app=1` on a computer, for example `http://localhost:300
 
 ## Link speed guide
 
-**Recommendation: keep at least 50 Mbps of measured throughput between the phone and the hub, and aim for 100 Mbps or more.** Use the result from **Network → Check link**, not the link rate shown in Wi-Fi settings. Wi-Fi link rates are signalling rates; real throughput is often half of that number or less.
+**Atlas is designed for a local-only LAN and a 100 Mbps link.** The target is 100 Mbps (100BASE-TX Ethernet or a strong 5 GHz Wi-Fi link). A full 100 Mbps Ethernet link measures about 90–94 Mbps after TCP overhead, so the link check grades **90 Mbps measured or more** as **Smooth**. Use the result from **Network → Check link**, not the link rate shown in Wi-Fi settings. No job data goes over the internet.
 
-Pixel Lab sends the image to the host and gets the finished image back. It scales the photo to at most 1280 px on the longest edge and moves raw RGBA pixels (4 bytes per pixel) in each direction. It does not compress the pixels.
+**100 Mbps design choices**
 
-| Measured link (slower direction) | Worst-case 1280 × 1280 photo (13.1 MB round trip) | Typical 1280 × 960 photo (9.8 MB round trip) | Result in Pixel Lab |
+- Pixel Lab sends raw RGBA pixels (4 bytes per pixel) in one binary frame each way. Raw pixels add no compression delay, and a 100 Mbps link is fast enough for them.
+- Photos are scaled to at most 1280 px on the longest edge and **1.25 megapixels**. A 1280 × 960 photo stays full size. A 1280 × 1280 photo becomes 1118 × 1118.
+- The worst-case round trip is **10 MB** (5 MB each way). At 100 Mbps that takes about **0.8 s**; at 90 Mbps about **0.9 s**. Add about 0.2–1 s for compute on the host.
+- The hub and host use one WebSocket, and the link check moves 4 MiB each way (8 MiB total) to measure a 100 Mbps link with good accuracy.
+
+| Measured link (slower direction) | Worst-case photo, 10 MB round trip | Typical 1280 × 960 photo, 9.8 MB round trip | Result in Pixel Lab |
 | --- | --- | --- | --- |
-| 100 Mbps | ~1.0 s transfer | ~0.8 s transfer | Smooth |
-| 50 Mbps | ~2.1 s transfer | ~1.6 s transfer | Ready (minimum) |
-| 20 Mbps | ~5.2 s transfer | ~3.9 s transfer | Slow |
-| 10 Mbps | ~10.5 s transfer | ~7.9 s transfer | Too slow |
+| 100 Mbps | ~0.8 s transfer | ~0.8 s transfer | Smooth |
+| 90 Mbps (full 100 Mbps link) | ~0.9 s transfer | ~0.9 s transfer | Smooth |
+| 50 Mbps | ~1.6 s transfer | ~1.6 s transfer | Ready (minimum) |
+| 20 Mbps | ~4.0 s transfer | ~3.9 s transfer | Slow |
+| 10 Mbps | ~8.0 s transfer | ~7.9 s transfer | Too slow |
 
-- **Minimum: 50 Mbps.** At this speed a full-size photo finishes its transfer in about 2 seconds or less and the app still feels responsive. Add about 0.2–1 s for compute on the host.
-- **Best: 100 Mbps or more.** This brings a full-size photo round trip to about 1 second and makes changing looks feel quick.
+- **Smooth: 90 Mbps measured or more.** This fills a 100 Mbps link and keeps the worst-case photo inside the 1 s transfer budget.
+- **Minimum: 50 Mbps measured.** Photo jobs work, but the transfer takes about 1.6 s for the largest photo.
 - **Reply time:** keep it under about 10 ms. Higher reply time adds delay to every handoff. The link check reports the best of three health checks.
-- **Wi-Fi band:** use 5 GHz (Wi-Fi 5 / 802.11ac or Wi-Fi 6) or 6 GHz. 2.4 GHz Wi-Fi 4 often delivers less than 50 Mbps in real use and is more prone to stalls. A wired Ethernet connection for the computer is always good.
+- **Wi-Fi band:** use 5 GHz (Wi-Fi 5 / 802.11ac or Wi-Fi 6) or 6 GHz. Wi-Fi shares airtime between both directions, so a 100 Mbps Wi-Fi link rate often measures 50–70 Mbps. Wire the hub and host to the router, or the computer to the hub, when you can.
 - **Two Wi-Fi hops:** if both the hub and the host computer use Wi-Fi, pixels cross the air twice in each direction. Connect the host to the hub by Ethernet, or run the agent on the same computer as the hub, when you can.
+- **Local only:** the apps bundle their scripts and fonts, and job data stays between the screen, hub and hosts on your LAN. Atlas needs no internet connection.
 - **Prime Sprint** sends no image data, only small control messages. It works on almost any working link; speed matters much more for photo jobs.
 - **Not enough speed?** Stay on 5 GHz, move closer to the router, reduce interference, or use a smaller photo. The current apps send still images, not video. Live video frames would need a much higher target (about 1 Gbps for raw 1080p60), so revisit this guide before adding video.
 
-The link check sends 2 MiB from the hub to the screen and 2 MiB back, then grades the slower direction. Results depend on Wi-Fi conditions at that moment.
+The link check sends 4 MiB from the hub to the screen and 4 MiB back, then grades the slower direction. Results depend on Wi-Fi conditions at that moment.
 
 ### Options
 
@@ -283,7 +290,7 @@ The JSON header is `{ "jobId": "...", "purpose": "input" | "output", "bytes": <b
 ### Limits
 
 - Up to 64 screens and 16 hosts per hub, 120 tracked jobs and 80 activity events.
-- Image uploads are scaled to at most 1280 px on the longest edge in the browser; the kernel accepts up to 4096 px per side and 12 megapixels.
+- Image uploads are scaled to at most 1280 px on the longest edge and 1.25 megapixels in the browser; the kernel accepts up to 4096 px per side and 12 megapixels.
 - Prime limit: up to 60,000,000 (default 15,000,000 in the UI).
 - Job timeouts: 90 s for `image.effect`, 60 s for `compute.primes` (queue wait counts toward the limit). A socket must send its hello within 10 s. Hosts heartbeat every 3 s and are dropped after 15 s of silence.
 - JSON control messages are capped at 256 KB.

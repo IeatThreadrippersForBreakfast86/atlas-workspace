@@ -99,21 +99,22 @@ export function LinkCheckPanel() {
         </span>
         <h2 id="link-panel-title">Check the link to the hub.</h2>
         <p>
-          Photo jobs send raw pixels both ways. This check moves 2 MB down and 2 MB up, then
-          grades the slower direction. Use the measured speed, not the number in Wi-Fi settings.
+          Photo jobs send raw pixels both ways over your local network. This check moves 4 MiB
+          down and 4 MiB up, then grades the slower direction. Use the measured speed, not the
+          number in Wi-Fi settings.
         </p>
         <div className="link-guide">
           <div className="link-guide__item">
-            <strong>{LINK_GUIDE.minMbps} Mbps</strong>
-            <span>minimum for smooth photo jobs</span>
+            <strong>{LINK_GUIDE.targetMbps} Mbps LAN</strong>
+            <span>design target ({LINK_GUIDE.smoothMbps} Mbps+ measured)</span>
           </div>
           <div className="link-guide__item">
-            <strong>{LINK_GUIDE.recommendedMbps} Mbps+</strong>
-            <span>best for full-size 1280 px photos</span>
+            <strong>1 s photo budget</strong>
+            <span>largest photo: 10 MB round trip</span>
           </div>
           <div className="link-guide__item">
-            <strong>5 GHz Wi-Fi</strong>
-            <span>or Ethernet for the host computer</span>
+            <strong>Local only</strong>
+            <span>no internet connection is used</span>
           </div>
         </div>
 
@@ -176,7 +177,7 @@ export function LinkCheckPanel() {
             <p>
               {busy
                 ? "Stay on this page for a moment. The check takes about a second on a good link."
-                : `A ${LINK_GUIDE.minMbps} Mbps link is the minimum. ${LINK_GUIDE.recommendedMbps} Mbps or more keeps large photos quick.`}
+                : `Built for a ${LINK_GUIDE.targetMbps} Mbps local link. ${LINK_GUIDE.smoothMbps} Mbps or more measured is smooth; ${LINK_GUIDE.minMbps} Mbps is the minimum for photo jobs.`}
             </p>
           </div>
         )}
@@ -208,8 +209,9 @@ export function LinkCheckPanel() {
           )}
         </button>
         <p className="link-panel__foot">
-          A slow result is usually the Wi-Fi band, distance or interference. Photo jobs use 13.1 MB
-          round trip at most; Prime Sprint sends no image data.
+          A slow result is usually the Wi-Fi band, distance or interference. The largest photo moves
+          10 MB round trip at most; Prime Sprint sends no image data. Atlas keeps all job data on
+          your LAN and needs no internet connection.
         </p>
       </div>
     </section>

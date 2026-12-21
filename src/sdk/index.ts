@@ -11,6 +11,7 @@ export {
   DEFAULT_HUB_PORT,
   LINK_GUIDE,
   assessLink,
+  fitPhotoSize,
   formatMbps,
   hubSocketUrl,
   normalizeHubUrl,

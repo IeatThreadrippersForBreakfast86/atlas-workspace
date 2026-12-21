@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   LINK_GUIDE,
   assessLink,
+  fitPhotoSize,
   formatMbps,
   hubSocketUrl,
   normalizeHubUrl,
@@ -52,9 +53,18 @@ describe("LAN hub address helpers", () => {
 });
 
 describe("LAN link speed grading", () => {
-  it("grades on the slower direction with a 50 Mbps minimum and 100 Mbps target", () => {
-    const smooth = assessLink({ latencyMs: 3, downloadMbps: 240, uploadMbps: 120 });
-    expect(smooth).toMatchObject({ grade: "smooth", label: "Smooth", tone: "good", usableMbps: 120 });
+  it("grades for a 100 Mbps LAN: 90 Mbps measured is smooth and 50 Mbps is the minimum", () => {
+    const fullLink = assessLink({ latencyMs: 1, downloadMbps: 94, uploadMbps: 92 });
+    expect(fullLink).toMatchObject({ grade: "smooth", label: "Smooth", tone: "good", usableMbps: 92 });
+    expect(fullLink.summary).toContain("100 Mbps link");
+    expect(fullLink.photoRoundTripSec).toBeCloseTo(0.869565, 4);
+
+    const edge = assessLink({ latencyMs: 2, downloadMbps: 90, uploadMbps: 90 });
+    expect(edge).toMatchObject({ grade: "smooth", label: "Smooth" });
+
+    const below = assessLink({ latencyMs: 2, downloadMbps: 100, uploadMbps: 89.9 });
+    expect(below).toMatchObject({ grade: "ready", label: "Ready", usableMbps: 89.9 });
+    expect(below.summary).toContain("below the 100 Mbps target");
 
     const ready = assessLink({ latencyMs: 5, downloadMbps: 80, uploadMbps: 50 });
     expect(ready).toMatchObject({ grade: "ready", label: "Ready", tone: "ok", usableMbps: 50 });
@@ -66,14 +76,29 @@ describe("LAN link speed grading", () => {
 
     const poor = assessLink({ latencyMs: 5, downloadMbps: 19.9, uploadMbps: 100 });
     expect(poor).toMatchObject({ grade: "poor", label: "Too slow", tone: "bad", usableMbps: 19.9 });
+    expect(LINK_GUIDE.targetMbps).toBe(100);
+    expect(LINK_GUIDE.smoothMbps).toBe(90);
     expect(LINK_GUIDE.minMbps).toBe(50);
-    expect(LINK_GUIDE.recommendedMbps).toBe(100);
+    expect(LINK_GUIDE.probeBytes).toBe(4 * 1024 * 1024);
   });
 
-  it("estimates raw photo round trips and formats speeds for the UI", () => {
-    expect(LINK_GUIDE.maxPhotoRoundTripBytes).toBe(13_107_200);
-    expect(photoTransferSeconds(50)).toBeCloseTo(2.097152, 5);
-    expect(photoTransferSeconds(50, false)).toBeCloseTo(1.048576, 5);
+  it("fits photos inside the 100 Mbps budget and estimates transfers", () => {
+    expect(LINK_GUIDE.maxPhotoEdge).toBe(1280);
+    expect(LINK_GUIDE.maxPhotoPixels).toBe(1_250_000);
+    expect(LINK_GUIDE.maxPhotoRoundTripBytes).toBe(10_000_000);
+
+    expect(fitPhotoSize(1280, 960)).toEqual({ width: 1280, height: 960 });
+    expect(fitPhotoSize(1280, 1280)).toEqual({ width: 1118, height: 1118 });
+    expect(fitPhotoSize(4000, 3000)).toEqual({ width: 1280, height: 960 });
+    expect(fitPhotoSize(3000, 4000)).toEqual({ width: 960, height: 1280 });
+    expect(fitPhotoSize(600, 400)).toEqual({ width: 600, height: 400 });
+    const square = fitPhotoSize(1280, 1280);
+    expect(square.width * square.height).toBeLessThanOrEqual(LINK_GUIDE.maxPhotoPixels);
+
+    expect(photoTransferSeconds(100)).toBeCloseTo(0.8, 5);
+    expect(photoTransferSeconds(90)).toBeCloseTo(0.888889, 5);
+    expect(photoTransferSeconds(50)).toBeCloseTo(1.6, 5);
+    expect(photoTransferSeconds(50, false)).toBeCloseTo(0.8, 5);
     expect(photoTransferSeconds(0)).toBeGreaterThan(1000);
     expect(formatMbps(123.4)).toBe("123");
     expect(formatMbps(50)).toBe("50.0");

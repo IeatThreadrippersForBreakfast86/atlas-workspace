@@ -73,7 +73,7 @@ export function AppsView({ navigate }: { navigate: (route: Route) => void }) {
                 <Check size={15} /> Golden hour, Noir film and Cyanotype in one shared kernel
               </li>
               <li>
-                <Check size={15} /> Raw RGBA crosses the link in one binary frame
+                <Check size={15} /> Raw RGBA crosses the LAN in one binary frame, sized for 100 Mbps
               </li>
             </ul>
             <div className="shelf-card__foot">

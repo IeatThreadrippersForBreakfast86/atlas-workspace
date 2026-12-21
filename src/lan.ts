@@ -6,20 +6,31 @@ import { isRecord } from "./protocol";
 
 export const DEFAULT_HUB_PORT = 3000;
 
-/** Link speed guidance for the current Pixel Lab photo pipeline. */
+/**
+ * Link profile for Atlas over a local-only LAN.
+ *
+ * Atlas is sized for a 100 Mbps link (100BASE-TX Ethernet or a strong 5 GHz
+ * Wi-Fi link). Photo jobs send raw RGBA pixels in both directions, so the
+ * pixel cap keeps the worst-case round trip at 10 MB: about 0.8 s on a full
+ * 100 Mbps link, or about 0.9 s at the ~90 Mbps measured after TCP overhead.
+ */
 export const LINK_GUIDE = {
-  /** Measured throughput (Mbps) needed for smooth photo jobs. */
+  /** Link size Atlas is designed and sized for. */
+  targetMbps: 100,
+  /** Measured throughput that fills a 100 Mbps link after TCP overhead. */
+  smoothMbps: 90,
+  /** Measured throughput needed for usable photo jobs. */
   minMbps: 50,
-  /** Target throughput for full-size photos and quick repeat runs. */
-  recommendedMbps: 100,
   /** Below this, photo jobs feel slow. */
   workableMbps: 20,
   /** Bytes sent in each direction by the link check. */
-  probeBytes: 2 * 1024 * 1024,
+  probeBytes: 4 * 1024 * 1024,
   /** Largest edge Pixel Lab sends from this device. */
   maxPhotoEdge: 1280,
-  /** Raw RGBA bytes for a worst-case square photo, both directions. */
-  maxPhotoRoundTripBytes: 1280 * 1280 * 4 * 2,
+  /** Pixel cap that keeps a photo round trip inside the 1 s budget on 100 Mbps. */
+  maxPhotoPixels: 1_250_000,
+  /** Raw RGBA bytes for a worst-case photo, both directions (10 MB). */
+  maxPhotoRoundTripBytes: 1_250_000 * 4 * 2,
 } as const;
 
 /** Largest upload the hub accepts on /api/link-probe. */
@@ -123,7 +134,21 @@ export function parseHubConfig(value: unknown): HubConfig | null {
   }
 }
 
-/** Transfer time in seconds for a worst-case 1280 x 1280 raw RGBA photo (both directions by default). */
+/** Fit a photo inside the 100 Mbps transfer budget: max 1280 px edge and max 1.25 megapixels. */
+export function fitPhotoSize(width: number, height: number): { width: number; height: number } {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
+    return { width: 1, height: 1 };
+  }
+  const edgeScale = Math.min(1, LINK_GUIDE.maxPhotoEdge / Math.max(width, height));
+  const pixelScale = Math.min(1, Math.sqrt(LINK_GUIDE.maxPhotoPixels / (width * height)));
+  const scale = Math.min(edgeScale, pixelScale);
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+/** Transfer time in seconds for a worst-case photo (10 MB round trip) on a link of the given speed. */
 export function photoTransferSeconds(mbps: number, roundTrip = true): number {
   const bytes = LINK_GUIDE.maxPhotoRoundTripBytes * (roundTrip ? 1 : 0.5);
   const safeMbps = Number.isFinite(mbps) ? Math.max(mbps, 0.01) : 0.01;
@@ -156,15 +181,16 @@ export function assessLink(measurement: LinkMeasurement): LinkAssessment {
   const photoRoundTripSec = photoTransferSeconds(usableMbps);
   const trip = describeSeconds(photoRoundTripSec);
 
-  if (usableMbps >= LINK_GUIDE.recommendedMbps) {
+  if (usableMbps >= LINK_GUIDE.smoothMbps) {
     return {
       grade: "smooth",
       label: "Smooth",
       tone: "good",
       usableMbps,
       photoRoundTripSec,
-      summary: `A full 1280 px square photo needs ${trip} of transfer round trip. This link is fast enough for repeat runs.`,
-      advice: "Keep the phone on 5 GHz or 6 GHz Wi-Fi. Put the hub and host on Ethernet when you can.",
+      summary: `A full ${LINK_GUIDE.targetMbps} Mbps link. The largest photo (10 MB round trip) needs ${trip} of transfer, inside the 1 s budget.`,
+      advice:
+        "Keep both devices on 5 GHz or 6 GHz Wi-Fi, or wire them to the hub. All job data stays on your LAN.",
     };
   }
   if (usableMbps >= LINK_GUIDE.minMbps) {
@@ -174,8 +200,8 @@ export function assessLink(measurement: LinkMeasurement): LinkAssessment {
       tone: "ok",
       usableMbps,
       photoRoundTripSec,
-      summary: `Meets the 50 Mbps minimum. A full 1280 px square photo needs ${trip} of transfer round trip.`,
-      advice: "For faster repeat runs, aim for 100 Mbps or more on 5 GHz Wi-Fi.",
+      summary: `Meets the ${LINK_GUIDE.minMbps} Mbps minimum, but stays below the ${LINK_GUIDE.targetMbps} Mbps target. The largest photo needs ${trip} of transfer round trip.`,
+      advice: `Photo jobs work. For the 1 s budget on a ${LINK_GUIDE.targetMbps} Mbps link, use 5 GHz Wi-Fi or wire the computer to the router.`,
     };
   }
   if (usableMbps >= LINK_GUIDE.workableMbps) {
@@ -185,7 +211,7 @@ export function assessLink(measurement: LinkMeasurement): LinkAssessment {
       tone: "warn",
       usableMbps,
       photoRoundTripSec,
-      summary: `Below the 50 Mbps minimum. A full 1280 px square photo needs ${trip} of transfer round trip.`,
+      summary: `Below the ${LINK_GUIDE.minMbps} Mbps minimum. The largest photo needs ${trip} of transfer round trip.`,
       advice:
         "Photo jobs will pause for a few seconds. Use 5 GHz Wi-Fi, move closer to the router, or connect the computer by Ethernet. Prime Sprint still works.",
     };
@@ -196,7 +222,7 @@ export function assessLink(measurement: LinkMeasurement): LinkAssessment {
     tone: "bad",
     usableMbps,
     photoRoundTripSec,
-    summary: `Too slow for photo jobs. A full 1280 px square photo needs ${trip} of transfer round trip.`,
+    summary: `Too slow for photo jobs. The largest photo needs ${trip} of transfer round trip.`,
     advice:
       "Photo jobs will stall. Join the 5 GHz Wi-Fi band or move closer to the router. Prime Sprint still works because it sends tiny messages.",
   };

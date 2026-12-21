@@ -96,7 +96,8 @@ async function pingHealth(base: string, timeoutMs: number): Promise<number> {
 
 /**
  * Measure the path from this screen to the hub: reply time, download speed and upload speed.
- * Each direction moves 2 MiB. The link is graded on the slower direction.
+ * Each direction moves 4 MiB (8 MiB total), which measures a 100 Mbps LAN link well.
+ * The link is graded on the slower direction.
  */
 export async function measureHubLink(
   hubUrl: string,

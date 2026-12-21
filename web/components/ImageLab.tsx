@@ -22,7 +22,7 @@ import {
   type HostView,
   type ImageEffect,
 } from "../../src/protocol";
-import { AtlasError } from "../../src/sdk";
+import { AtlasError, fitPhotoSize } from "../../src/sdk";
 import { useAtlas } from "../lib/atlas-context";
 import { formatBytes, formatMs } from "../lib/format";
 import type { Route } from "../lib/router";
@@ -60,7 +60,6 @@ interface ProgressState {
   note: string;
 }
 
-const MAX_UPLOAD_DIMENSION = 1280;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 export function ImageLab({ hosts, navigate }: ImageLabProps) {
@@ -119,9 +118,8 @@ export function ImageLab({ hosts, navigate }: ImageLabProps) {
         }
         if (naturalWidth < 1 || naturalHeight < 1) throw new Error("That image has no pixels.");
 
-        const scale = Math.min(1, MAX_UPLOAD_DIMENSION / Math.max(naturalWidth, naturalHeight));
-        const outWidth = Math.max(1, Math.round(naturalWidth * scale));
-        const outHeight = Math.max(1, Math.round(naturalHeight * scale));
+        // Keep the pixels inside the 100 Mbps LAN budget: 1280 px max edge and 1.25 MP.
+        const { width: outWidth, height: outHeight } = fitPhotoSize(naturalWidth, naturalHeight);
         const scratch = document.createElement("canvas");
         scratch.width = outWidth;
         scratch.height = outHeight;
