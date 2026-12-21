@@ -21,17 +21,14 @@ jobs:
       - name: Download and verify the source archive
         run: |
           set -euo pipefail
-          PAGE_URL="https://tmpfiles.org/w3AHkkweCFUl/atlas-final.tar.xz"
+          PAGE_URL="https://tmpfiles.org/wVALkmwwmUSl/atlas-final2.tar.xz"
           PAGE="$(curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "$PAGE_URL")"
-          LINK="$(printf '%s' "$PAGE" | grep -oE 'https://tmpfiles\.org/dl/[0-9.a-f]+/w3AHkkweCFUl/atlas-final\.tar\.xz' | head -1)"
+          LINK="$(printf '%s' "$PAGE" | grep -oE 'https://tmpfiles\.org/dl/[0-9.a-f]+/wVALkmwwmUSl/atlas-final2\.tar\.xz' | head -1)"
           test -n "$LINK"
-          echo "Fetching source archive"
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "$LINK" -o /tmp/atlas-source.tar.xz
-          echo "fe5907a889d8f73e1a776e13ab02d2649050dee79d76711dbaea6ca8cf996051  /tmp/atlas-source.tar.xz" | sha256sum -c -
-          tar -tJf /tmp/atlas-source.tar.xz | wc -l
+          echo "b0a56509678a437f59a1b55bc60ac28182371c5bb851033872cb4b55494c55e9  /tmp/atlas-source.tar.xz" | sha256sum -c -
           tar -xJf /tmp/atlas-source.tar.xz -C .
           rm -rf .atlas-sync
-          rm -f .github/workflows/import-source.yml
 
       - name: Generate the package lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
