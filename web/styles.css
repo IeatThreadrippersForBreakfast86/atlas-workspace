@@ -4033,6 +4033,7 @@ input[type="range"]:disabled {
   background: var(--blue-soft);
   border-color: rgba(114, 213, 230, 0.2);
 }
+.job-pill--queued,
 .job-pill--unassigned {
   color: var(--yellow);
   background: var(--yellow-soft);

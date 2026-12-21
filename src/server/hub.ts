@@ -47,6 +47,7 @@ export interface AtlasHubOptions {
 
 interface PendingSocket {
   connectedAt: number;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 interface ClientRecord {
@@ -63,7 +64,11 @@ interface HostRecord {
 
 interface JobRecord {
   view: JobSummary;
+  payload: Record<string, unknown>;
+  preferHostId?: string;
   hasInputBinary: boolean;
+  requestedBinaryBytes: number;
+  bufferedBinary: Buffer | null;
   binaryForwarded: boolean;
   outputForwarded: boolean;
   timeout: ReturnType<typeof setTimeout> | null;
@@ -97,6 +102,7 @@ export class AtlasHub {
   private readonly clients = new Map<string, ClientRecord>();
   private readonly hosts = new Map<string, HostRecord>();
   private readonly jobs = new Map<string, JobRecord>();
+  private readonly queuedJobs: string[] = [];
   private readonly socketClients = new Map<WebSocket, string>();
   private readonly socketHosts = new Map<WebSocket, HostRecord>();
   private readonly pendingSockets = new Map<WebSocket, PendingSocket>();
@@ -132,6 +138,7 @@ export class AtlasHub {
       if (job.timeout) clearTimeout(job.timeout);
       job.timeout = null;
     }
+    for (const pending of this.pendingSockets.values()) clearTimeout(pending.timer);
     for (const ws of this.pendingSockets.keys()) {
       try {
         ws.terminate();
@@ -171,7 +178,24 @@ export class AtlasHub {
   /* ---------------------------------------------------------------- */
 
   private handleConnection(ws: WebSocket): void {
-    this.pendingSockets.set(ws, { connectedAt: Date.now() });
+    const timer = setTimeout(() => {
+      if (!this.pendingSockets.has(ws)) return;
+      try {
+        ws.close(4000, "Hello timeout");
+      } catch {
+        // The socket is already gone.
+      }
+      const killer = setTimeout(() => {
+        try {
+          ws.terminate();
+        } catch {
+          // The socket is already gone.
+        }
+      }, 2000);
+      killer.unref?.();
+    }, LIMITS.handshakeTimeoutMs);
+    timer.unref?.();
+    this.pendingSockets.set(ws, { connectedAt: Date.now(), timer });
     ws.on("message", (data, isBinary) => {
       try {
         this.handleMessage(ws, data, isBinary);
@@ -187,8 +211,14 @@ export class AtlasHub {
     });
   }
 
-  private handleClose(ws: WebSocket): void {
+  private clearPending(ws: WebSocket): void {
+    const pending = this.pendingSockets.get(ws);
+    if (pending) clearTimeout(pending.timer);
     this.pendingSockets.delete(ws);
+  }
+
+  private handleClose(ws: WebSocket): void {
+    this.clearPending(ws);
 
     const clientId = this.socketClients.get(ws);
     if (clientId) {
@@ -221,6 +251,7 @@ export class AtlasHub {
       }
       this.pushEvent("host", "warn", `${host.view.name} went offline`);
       this.logger?.log(`[hub] host left: ${host.view.name}`);
+      this.drainQueue();
       this.scheduleSnapshot();
     }
   }
@@ -328,7 +359,7 @@ export class AtlasHub {
     const record: ClientRecord = { view, ws };
     this.clients.set(view.id, record);
     this.socketClients.set(ws, view.id);
-    this.pendingSockets.delete(ws);
+    this.clearPending(ws);
 
     this.pushEvent("client", "info", `${view.name} joined the workspace`, this.describeClient(view));
     this.logger?.log(`[hub] client joined: ${view.name} (${view.kind})`);
@@ -389,7 +420,7 @@ export class AtlasHub {
     };
     this.hosts.set(view.id, record);
     this.socketHosts.set(ws, record);
-    this.pendingSockets.delete(ws);
+    this.clearPending(ws);
 
     this.sendToAgent(record, {
       type: "agent.welcome",
@@ -399,6 +430,7 @@ export class AtlasHub {
       hubVersion: this.hubVersion,
     });
     this.sendPing(record);
+    this.drainQueue();
     this.pushEvent(
       "host",
       "good",
@@ -550,28 +582,25 @@ export class AtlasHub {
 
     const now = Date.now();
     const host = this.chooseHost(appId, action, preferHostId);
+    const hasCapableHost = host !== null || this.hasCapableHost(appId, action);
     const view: JobSummary = {
       id: jobId,
       appId,
       action,
-      status: host ? "assigned" : "unassigned",
+      status: host ? "assigned" : hasCapableHost ? "queued" : "unassigned",
       clientId,
       clientName: client.view.name,
       createdAt: now,
       progress: 0,
       bytesIn: typeof binaryBytes === "number" ? binaryBytes : 0,
-      ...(host
-        ? {
-            hostId: host.view.id,
-            hostName: host.view.name,
-            assignedAt: now,
-            queueWaitMs: 0,
-          }
-        : {}),
     };
     const job: JobRecord = {
       view,
+      payload: msg.payload as Record<string, unknown>,
+      ...(preferHostId ? { preferHostId } : {}),
       hasInputBinary: hasBinary,
+      requestedBinaryBytes: typeof binaryBytes === "number" ? binaryBytes : 0,
+      bufferedBinary: null,
       binaryForwarded: false,
       outputForwarded: false,
       timeout: null,
@@ -580,6 +609,19 @@ export class AtlasHub {
     this.pruneJobs();
 
     if (!host) {
+      if (hasCapableHost) {
+        this.queuedJobs.push(jobId);
+        job.timeout = this.startJobTimer(job, spec.timeoutMs);
+        this.pushEvent(
+          "job",
+          "info",
+          `${client.view.name} queued ${appName(appId)}`,
+          "All compatible computers are busy",
+        );
+        this.logger?.log(`[hub] job ${jobId}: queued (${action})`);
+        this.scheduleSnapshot();
+        return;
+      }
       view.error = "No computer is online for this app.";
       view.finishedAt = now;
       view.durationMs = 0;
@@ -599,43 +641,75 @@ export class AtlasHub {
       return;
     }
 
-    host.activeJobIds.add(jobId);
-    host.view.load = { ...host.view.load, activeJobs: host.activeJobIds.size };
+    this.assignJob(job, host, spec.timeoutMs, false);
+    this.scheduleSnapshot();
+  }
 
-    this.sendToClient(ws, {
-      type: "job.assigned",
-      jobId,
-      hostId: host.view.id,
-      hostName: host.view.name,
-      queueWaitMs: 0,
-    });
-    this.sendToAgent(host, {
-      type: "job.run",
-      jobId,
-      appId,
-      action,
-      payload: msg.payload,
-      hasBinary,
-      ...(hasBinary ? { binaryBytes: binaryBytes as number } : {}),
-      timeoutMs: spec.timeoutMs,
-    });
-
-    job.timeout = setTimeout(() => {
-      const active = this.jobs.get(jobId);
+  private startJobTimer(job: JobRecord, timeoutMs: number): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => {
+      const active = this.jobs.get(job.view.id);
       if (active && !FINISHED_STATUSES.has(active.view.status)) {
         this.failJob(active, "TIMEOUT", `${active.view.hostName ?? "The computer"} took too long to answer.`, true);
       }
-    }, spec.timeoutMs);
-    job.timeout.unref?.();
+    }, timeoutMs);
+    timer.unref?.();
+    return timer;
+  }
 
+  private assignJob(job: JobRecord, host: HostRecord, timeoutMs: number, queued: boolean): void {
+    const now = Date.now();
+    const queueWaitMs = queued ? Math.max(0, now - job.view.createdAt) : 0;
+    job.view.status = "assigned";
+    job.view.hostId = host.view.id;
+    job.view.hostName = host.view.name;
+    job.view.assignedAt = now;
+    job.view.queueWaitMs = queueWaitMs;
+    host.activeJobIds.add(job.view.id);
+    host.view.load = { ...host.view.load, activeJobs: host.activeJobIds.size };
+
+    const client = this.clients.get(job.view.clientId);
+    if (client) {
+      this.sendToClient(client.ws, {
+        type: "job.assigned",
+        jobId: job.view.id,
+        hostId: host.view.id,
+        hostName: host.view.name,
+        queueWaitMs,
+      });
+    }
+    this.sendToAgent(host, {
+      type: "job.run",
+      jobId: job.view.id,
+      appId: job.view.appId,
+      action: job.view.action,
+      payload: job.payload,
+      hasBinary: job.hasInputBinary,
+      ...(job.hasInputBinary ? { binaryBytes: job.requestedBinaryBytes } : {}),
+      timeoutMs,
+    });
+    if (job.bufferedBinary) {
+      if (host.ws.readyState === 1) {
+        try {
+          host.ws.send(job.bufferedBinary, { binary: true });
+          job.binaryForwarded = true;
+        } catch {
+          // The close handler will fail the job if the host is gone.
+        }
+      }
+      job.bufferedBinary = null;
+    }
+    if (!job.timeout) job.timeout = this.startJobTimer(job, timeoutMs);
+
+    const detail = job.hasInputBinary
+      ? `${job.view.action} · ${formatBytes(job.requestedBinaryBytes)}`
+      : job.view.action;
     this.pushEvent(
       "job",
       "info",
-      `${client.view.name} sent ${appName(appId)} to ${host.view.name}`,
-      hasBinary ? `${action} · ${formatBytes(binaryBytes as number)}` : action,
+      `${job.view.clientName} sent ${appName(job.view.appId)} to ${host.view.name}`,
+      detail,
     );
-    this.logger?.log(`[hub] job ${jobId}: ${client.view.name} -> ${host.view.name} (${action})`);
-    this.scheduleSnapshot();
+    this.logger?.log(`[hub] job ${job.view.id}: ${job.view.clientName} -> ${host.view.name} (${job.view.action})`);
   }
 
   private handleAgentResult(host: HostRecord, msg: Record<string, unknown>): void {
@@ -769,11 +843,47 @@ export class AtlasHub {
   }
 
   private releaseHost(job: JobRecord): void {
-    if (!job.view.hostId) return;
-    const host = this.hosts.get(job.view.hostId);
-    if (!host) return;
-    host.activeJobIds.delete(job.view.id);
-    host.view.load = { ...host.view.load, activeJobs: host.activeJobIds.size };
+    this.removeQueued(job.view.id);
+    job.bufferedBinary = null;
+    const hostId = job.view.hostId;
+    const host = hostId ? this.hosts.get(hostId) : undefined;
+    if (host) {
+      host.activeJobIds.delete(job.view.id);
+      host.view.load = { ...host.view.load, activeJobs: host.activeJobIds.size };
+    }
+    this.drainQueue();
+  }
+
+  private removeQueued(jobId: string): void {
+    const index = this.queuedJobs.indexOf(jobId);
+    if (index !== -1) this.queuedJobs.splice(index, 1);
+  }
+
+  private hasCapableHost(appId: AppId, action: KernelAction): boolean {
+    for (const host of this.hosts.values()) {
+      if (host.ws.readyState === 1 && hostSupports(host.view, appId, action)) return true;
+    }
+    return false;
+  }
+
+  /** Assigns queued jobs in order to free compatible hosts, and fails jobs that lost every host. */
+  private drainQueue(): void {
+    if (this.queuedJobs.length === 0) return;
+    const ids = this.queuedJobs.splice(0, this.queuedJobs.length);
+    const remaining: string[] = [];
+    for (const id of ids) {
+      const job = this.jobs.get(id);
+      if (!job || FINISHED_STATUSES.has(job.view.status)) continue;
+      const host = this.chooseHost(job.view.appId, job.view.action, job.preferHostId);
+      if (host) {
+        this.assignJob(job, host, ACTION_SPECS[job.view.action].timeoutMs, true);
+      } else if (this.hasCapableHost(job.view.appId, job.view.action)) {
+        remaining.push(id);
+      } else {
+        this.failJob(job, "NO_HOST", "No computer is online for this app.", false);
+      }
+    }
+    this.queuedJobs.push(...remaining);
   }
 
   private cancelOrphanedJobs(clientId: string): void {
@@ -842,6 +952,18 @@ export class AtlasHub {
       const job = this.jobs.get(frame.header.jobId);
       if (!job || job.view.clientId !== clientId) {
         this.sendError(ws, "BAD_FRAME", "Binary data does not belong to an active job.");
+        return;
+      }
+      if (job.view.status === "queued") {
+        if (!job.hasInputBinary || job.bufferedBinary) {
+          this.failJob(job, "BAD_FRAME", "Unexpected input data for this job.", true);
+          return;
+        }
+        if (frame.body.byteLength !== (job.view.bytesIn ?? 0)) {
+          this.failJob(job, "BAD_FRAME", "Input data size does not match the job.", true);
+          return;
+        }
+        job.bufferedBinary = Buffer.from(buffer);
         return;
       }
       if (job.view.status !== "assigned" && job.view.status !== "running") {

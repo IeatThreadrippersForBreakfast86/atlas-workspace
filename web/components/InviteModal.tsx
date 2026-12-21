@@ -5,7 +5,7 @@ import { copyToClipboard } from "../lib/clipboard";
 import { useToast } from "../lib/toast";
 
 export function InviteModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { inviteUrl, state } = useAtlas();
+  const { inviteUrl, state, agentHubUrl } = useAtlas();
   const notify = useToast();
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -28,7 +28,7 @@ export function InviteModal({ open, onClose }: { open: boolean; onClose: () => v
 
   const room = state.snapshot?.room;
   const code = room?.code ?? "••••••";
-  const agentCommand = `npm run agent -- --hub ${window.location.origin} --room ${code}`;
+  const agentCommand = `npm run agent -- --hub ${agentHubUrl} --room ${code}`;
   const repoUrl = "https://github.com/IeatThreadrippersForBreakfast86/atlas-workspace";
 
   const copy = async (text: string, message: string) => {

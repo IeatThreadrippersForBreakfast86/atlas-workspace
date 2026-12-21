@@ -154,7 +154,7 @@ function collectSpecs(options: AgentOptions): HostSpecs {
     platform,
     arch: os.arch(),
     cpuModel,
-    cores: threads,
+    cores: cpus.length > 0 ? cpus.length : threads,
     threads,
     memoryBytes: os.totalmem(),
     ...(gpu ? { gpu } : {}),
@@ -320,7 +320,7 @@ function main(): void {
     }
     const hasBinary = msg.hasBinary === true;
     const binaryBytes = typeof msg.binaryBytes === "number" ? msg.binaryBytes : 0;
-    if (hasBinary && (!Number.isInteger(binaryBytes) || binaryBytes <= 0 || binaryBytes > 32 * 1024 * 1024)) {
+    if (hasBinary && (!Number.isInteger(binaryBytes) || binaryBytes <= 0 || binaryBytes > 48 * 1024 * 1024)) {
       send({ type: "job.error", jobId, code: "BAD_JOB", message: "Invalid binary size." });
       return;
     }
@@ -432,7 +432,7 @@ function main(): void {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     heartbeatTimer = null;
 
-    const socket = new WebSocket(wsUrl, { maxPayload: 40 * 1024 * 1024, perMessageDeflate: false });
+    const socket = new WebSocket(wsUrl, { maxPayload: 56 * 1024 * 1024, perMessageDeflate: false });
     ws = socket;
 
     socket.on("open", () => {

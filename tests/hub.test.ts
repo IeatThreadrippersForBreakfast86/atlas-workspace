@@ -172,11 +172,13 @@ describe("Atlas hub integration", () => {
 
     const info = await fetch(`http://127.0.0.1:${port}/api/info`);
     expect(info.status).toBe(200);
-    expect(await info.json()).toMatchObject({
+    const infoBody = await info.json();
+    expect(infoBody).toMatchObject({
       name: "Atlas",
       protocol: PROTOCOL_VERSION,
       room: { name: "Test Atlas", code: ROOM },
     });
+    expect(Array.isArray(infoBody.lanUrls)).toBe(true);
 
     expect((await fetch(`http://127.0.0.1:${port}/api/nope`)).status).toBe(404);
     expect((await fetch(`http://127.0.0.1:${port}/`, { method: "POST" })).status).toBe(404);
@@ -469,5 +471,102 @@ describe("Atlas hub integration", () => {
     const hosts = atlas.hub.getSnapshot().hosts;
     expect(hosts.find((host) => host.id === first.hostId)?.load.activeJobs).toBe(1);
     expect(hosts.find((host) => host.id === second.hostId)?.load.activeJobs).toBe(1);
+  });
+
+  it("queues a job when every compatible host is at capacity and assigns it when a slot frees", async () => {
+    const host = await connectHost(port, { maxJobs: 1 });
+    const client = await connectClient(port);
+    sockets.push(host.ws, client.ws);
+
+    client.ws.send(
+      JSON.stringify({
+        type: "job.submit",
+        jobId: "job_queue01",
+        appId: "compute-lab",
+        action: "compute.primes",
+        payload: { limit: 100 },
+        hasBinary: false,
+      }),
+    );
+    expect(await client.inbox.nextType("job.assigned")).toMatchObject({ jobId: "job_queue01", hostId: host.hostId });
+    await host.inbox.nextType("job.run");
+
+    client.ws.send(
+      JSON.stringify({
+        type: "job.submit",
+        jobId: "job_queue02",
+        appId: "compute-lab",
+        action: "compute.primes",
+        payload: { limit: 100 },
+        hasBinary: false,
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(atlas.hub.getSnapshot().jobs.find((job) => job.id === "job_queue02")?.status).toBe("queued");
+    expect(client.inbox.items.some((msg) => msg.type === "job.assigned" && msg.jobId === "job_queue02")).toBe(false);
+    expect(atlas.hub.getSnapshot().hosts[0]?.load.activeJobs).toBe(1);
+
+    host.ws.send(JSON.stringify({ type: "job.result", jobId: "job_queue01", result: resultFor(10) }));
+    expect(await client.inbox.nextType("job.result")).toMatchObject({ jobId: "job_queue01" });
+    const assignedSecond = await client.inbox.nextType("job.assigned");
+    expect(assignedSecond).toMatchObject({ jobId: "job_queue02", hostId: host.hostId });
+    expect(assignedSecond.queueWaitMs).toBeGreaterThanOrEqual(100);
+    expect(await host.inbox.nextType("job.run")).toMatchObject({ jobId: "job_queue02", payload: { limit: 100 } });
+    expect(atlas.hub.getSnapshot().hosts[0]?.load.activeJobs).toBe(1);
+
+    host.ws.send(JSON.stringify({ type: "job.result", jobId: "job_queue02", result: resultFor(8) }));
+    expect(await client.inbox.nextType("job.result")).toMatchObject({ jobId: "job_queue02", queueWaitMs: assignedSecond.queueWaitMs });
+    expect(atlas.hub.getSnapshot().jobs.find((job) => job.id === "job_queue02")?.status).toBe("done");
+  });
+
+  it("buffers input bytes for a queued image job and forwards them on assignment", async () => {
+    const host = await connectHost(port, { maxJobs: 1 });
+    const client = await connectClient(port);
+    sockets.push(host.ws, client.ws);
+    const firstInput = new Uint8Array(16).fill(11);
+    const secondInput = new Uint8Array(16).fill(22);
+
+    const submitImage = (jobId: string, input: Uint8Array) => {
+      client.ws.send(
+        JSON.stringify({
+          type: "job.submit",
+          jobId,
+          appId: "pixel-lab",
+          action: "image.effect",
+          payload: { width: 4, height: 1, effect: "noir", intensity: 100, seed: 1 },
+          hasBinary: true,
+          binaryBytes: input.byteLength,
+        }),
+      );
+      client.ws.send(encodeBinaryFrame({ jobId, purpose: "input" }, input), { binary: true });
+    };
+
+    submitImage("job_imgq001", firstInput);
+    await client.inbox.nextType("job.assigned");
+    await host.inbox.nextType("job.run");
+    await host.inbox.next((msg) => msg.type === "__binary", "first input binary");
+
+    submitImage("job_imgq002", secondInput);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(atlas.hub.getSnapshot().jobs.find((job) => job.id === "job_imgq002")?.status).toBe("queued");
+
+    host.ws.send(JSON.stringify({ type: "job.result", jobId: "job_imgq001", result: resultFor(5, true, 16) }));
+    host.ws.send(encodeBinaryFrame({ jobId: "job_imgq001", purpose: "output" }, firstInput), { binary: true });
+    await client.inbox.nextType("job.result");
+    await client.inbox.next((msg) => msg.type === "__binary", "first output binary");
+
+    const assigned = await client.inbox.nextType("job.assigned");
+    expect(assigned).toMatchObject({ jobId: "job_imgq002", hostId: host.hostId });
+    expect(await host.inbox.nextType("job.run")).toMatchObject({ jobId: "job_imgq002", hasBinary: true, binaryBytes: 16 });
+    const forwarded = await host.inbox.next((msg) => msg.type === "__binary", "queued input binary");
+    const decoded = decodeBinaryFrame(forwarded.buffer as Buffer);
+    expect(decoded.header).toEqual({ jobId: "job_imgq002", purpose: "input", bytes: 16 });
+    expect([...decoded.body]).toEqual([...secondInput]);
+
+    host.ws.send(JSON.stringify({ type: "job.result", jobId: "job_imgq002", result: resultFor(5, true, 16) }));
+    host.ws.send(encodeBinaryFrame({ jobId: "job_imgq002", purpose: "output" }, secondInput), { binary: true });
+    expect(await client.inbox.nextType("job.result")).toMatchObject({ jobId: "job_imgq002" });
+    const back = await client.inbox.next((msg) => msg.type === "__binary", "second output binary");
+    expect([...decodeBinaryFrame(back.buffer as Buffer).body]).toEqual([...secondInput]);
   });
 });

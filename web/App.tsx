@@ -20,6 +20,8 @@ const MOBILE_ITEMS: Array<{ label: string; route: Route; icon: typeof House; mat
   { label: "Activity", route: { name: "activity" }, icon: ListTree, matches: ["activity"] },
 ];
 
+const FATAL_INVITE_CODES = new Set(["ROOM_NOT_FOUND", "PROTOCOL_MISMATCH", "ROOM_FULL"]);
+
 function MobileNav({ route, navigate }: { route: Route; navigate: (route: Route) => void }) {
   return (
     <nav className="mobile-nav" aria-label="Mobile navigation">
@@ -78,9 +80,6 @@ function FatalInvite({ homeUrl }: { homeUrl: string }) {
           <a className="btn btn--primary btn--lg" href={homeUrl}>
             Open home workspace <ArrowRight size={16} />
           </a>
-          <button type="button" className="btn btn--ghost btn--lg" onClick={() => window.location.reload()}>
-            Try again
-          </button>
         </div>
       </div>
     </div>
@@ -100,10 +99,11 @@ export default function App() {
   const openInvite = useCallback(() => setInviteOpen(true), []);
   const closeInvite = useCallback(() => setInviteOpen(false), []);
 
+  const fatalError = state.error && FATAL_INVITE_CODES.has(state.error.code) ? state.error : null;
+  if (fatalError) {
+    return <FatalInvite homeUrl={homeUrl} />;
+  }
   if (!state.snapshot) {
-    if (state.error?.code === "ROOM_NOT_FOUND") {
-      return <FatalInvite homeUrl={homeUrl} />;
-    }
     return <Splash error={state.error?.message} />;
   }
 

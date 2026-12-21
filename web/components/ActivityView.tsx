@@ -15,6 +15,7 @@ import { formatBytes, formatClock, formatMs } from "../lib/format";
 import { EventList } from "./EventList";
 
 const STATUS_LABELS: Record<JobStatus, string> = {
+  queued: "Queued",
   assigned: "Handed off",
   running: "Running",
   done: "Done",
@@ -59,7 +60,7 @@ function JobRow({ job }: { job: JobSummary }) {
           </div>
         ) : job.error ? (
           <p className="job-row__error">{job.error}</p>
-        ) : job.status === "running" || job.status === "assigned" ? (
+        ) : job.status === "running" || job.status === "assigned" || job.status === "queued" ? (
           <div className="job-row__live">
             <span style={{ width: `${Math.round((job.progress ?? 0) * 100)}%` }} />
             <em>{Math.round((job.progress ?? 0) * 100)}%</em>

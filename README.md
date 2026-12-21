@@ -71,7 +71,7 @@ The same commands also work from the invite dialog inside the web UI: it fills i
 | `npm run agent` | `--hub <url>`, `--room <code>`, `--name <name>`, `--gpu <label>`, `--max-jobs <n>` | `ATLAS_HUB`, `ATLAS_ROOM`, `ATLAS_HOST_NAME`, `ATLAS_GPU` |
 | `npm run demo` | `--port`, `--room`, `--name <host name>` | same as above |
 
-The hub exposes two read-only endpoints: `GET /api/health` and `GET /api/info`.
+The hub exposes two read-only endpoints: `GET /api/health` and `GET /api/info`. The info endpoint includes `lanUrls`, the LAN addresses of the hub. When the dashboard is opened on `localhost`, the invite dialog and Network page use the first LAN URL for the phone link and the agent command so another device can reach the hub.
 
 ## Build an app
 
@@ -108,7 +108,7 @@ const primeSprint = runtime.wrap(primeApp);
 const result = await primeSprint.run("count", {
   payload: { limit: 15_000_000 },
   prefer: "auto", // "auto" | "host" | "local"
-  onAssigned: ({ hostName }) => console.log("host:", hostName),
+  onAssigned: ({ hostName, host }) => console.log("host:", hostName, host?.threads, host?.gpu),
   onProgress: (fraction, note) => console.log(fraction, note),
   onFallback: (reason) => console.log("local fallback:", reason.code),
 });
@@ -118,30 +118,37 @@ console.log(result.output);     // kernel output, for example { count, lastPrime
 console.log(result.computeMs);  // pure kernel time
 console.log(result.transportMs);// queue-free time outside the kernel (handoff)
 console.log(result.totalMs);    // start to finished result
-console.log(result.host);       // { id, name, latencyMs } when ranOn === "host"
+console.log(result.host);       // { id, name, latencyMs, specs } when ranOn === "host"
+
+// Ask which hosts can run this task and read their full hardware specs up front.
+console.log(runtime.hostsFor(primeApp, "count")[0]?.threads, runtime.hostsFor(primeApp, "count")[0]?.gpu);
 ```
 
-For binary work such as images, pass `binary: Uint8Array` and read `result.binary` back. The SDK sends the bytes in one binary frame on the same WebSocket, and waits for both the result header and the matching output frame.
+`result.host.specs` and `onAssigned`'s `host` carry the computer's hardware description: CPU model, cores, threads, memory, GPU (when the agent could detect one), runtime, job slots and the platform. The hub still decides placement; `runtime.hostsFor` returns compatible online hosts with full hosts sorted last.
 
-`prefer: "auto"` uses the first capable host and falls back to the local runner when no host is online or a transient host error occurs (`NO_HOST`, `HOST_DISCONNECTED`, `TIMEOUT`, `KERNEL_ERROR`, and similar). `prefer: "host"` never falls back. `prefer: "local"` never leaves the device.
+For binary work such as images, pass `binary: Uint8Array` and read `result.binary` back. The SDK sends the bytes in one binary frame on the same WebSocket, and waits for both the result header and the matching output frame. If the job is queued, the hub holds that input frame and forwards it when a host slot frees up.
+
+`prefer: "auto"` uses a compatible host and falls back to the local runner when no host is online or a transient host error occurs (`NO_HOST`, `HOST_DISCONNECTED`, `TIMEOUT`, `KERNEL_ERROR`, and similar). When every compatible host is at capacity, the hub queues the job in order instead of rejecting it; `queueWaitMs` records that wait. If the last compatible host goes offline while the job waits, the hub fails it with `NO_HOST` and auto mode falls back to the local runner. `prefer: "host"` never falls back. `prefer: "local"` never leaves the device.
 
 The SDK source lives in [`src/sdk/index.ts`](src/sdk/index.ts). The dashboard imports it directly. It is not published as a separate npm package yet.
+
+**Scope of wrapping today:** apps are added in-tree. App ids and kernel actions are closed unions in `src/protocol.ts` (`APP_IDS`, `KERNEL_ACTIONS`), and the dashboard has explicit views for Pixel Lab and Prime Sprint. The SDK handles transport, host selection, queueing, binary framing, progress and local fallback for any declared task, but it is not a third-party plugin loader yet.
 
 ### Add a new compute kernel
 
 1. Add the action name to `KERNEL_ACTIONS` and its app/size limits to `ACTION_SPECS` in [`src/protocol.ts`](src/protocol.ts).
 2. Add a function in [`src/kernels`](src/kernels) that returns `{ output, binary?, summary, metrics }` and call it from `runKernel`.
-3. Advertise the action in `APP_IDS`/`KERNEL_ACTIONS` used by the agent, and add the app to `ATLAS_APPS` and the web UI.
+3. Add the app and action to `APP_IDS` / `KERNEL_ACTIONS` and `ATLAS_APPS` in `src/protocol.ts`, then wire the UI: app definition in `web/lib/atlas-context.tsx`, route and view in `web/lib/router.ts`, `web/App.tsx`, sidebar and apps list, and a lab component. The agent advertises every action in `KERNEL_ACTIONS`, so it needs no code change.
 
-The hub, scheduler, binary relay and `AtlasRuntime` need no changes. Both the Node worker and the browser worker call the same `runKernel` entry point, so local results match host results.
+The hub scheduler, binary relay, queue, agent runner and `AtlasRuntime` need no changes. Both the Node worker and the browser worker call the same `runKernel` entry point, so local results match host results.
 
 ## How a job moves
 
 1. The browser opens one WebSocket to `/ws` and sends `client.hello` with its name, kind and optional room code. The hub replies with `client.welcome` and a full `RoomSnapshot`.
 2. A host agent sends `agent.hello` with its hardware description and supported apps/actions. The hub registers it, pings it for latency, and broadcasts snapshots when anything changes.
 3. The app sends `job.submit` with a job id, app id, action and JSON payload. For image work it also sends one binary frame right after it.
-4. The hub checks the app/action pair, payload rules and byte limits. It picks the least busy capable host (active jobs, CPU load, memory pressure and link latency) and sends `job.run`.
-5. The hub forwards the input binary frame to that host. The agent starts a fresh worker thread. Progress messages flow back to the screen.
+4. The hub checks the app/action pair, payload rules and byte limits. It picks the least busy capable host with a free job slot (active jobs, CPU load, memory pressure and link latency) and sends `job.run`. If every compatible host is full, the job waits in a FIFO queue and is assigned when a slot frees.
+5. The hub forwards the input binary frame to that host (or holds it for a queued job until assignment). The agent starts a fresh worker thread. Progress messages flow back to the screen.
 6. The host returns `job.result` (summary, metrics, output, byte count) and then one output binary frame. The hub relays both to the screen that owns the job.
 7. `AtlasRuntime` combines them into one `AtlasRunResult`. `transportMs = totalMs - computeMs - queueWaitMs`.
 
@@ -151,14 +158,14 @@ The hub, scheduler, binary relay and `AtlasRuntime` need no changes. Both the No
 magic "ATLS" (4) | version 1 (1) | reserved (3) | header length (uint32 LE) | JSON header | body bytes
 ```
 
-The JSON header is `{ "jobId": "...", "purpose": "input" | "output", "bytes": <body length> }`. The hub checks that each frame belongs to the right client/host and job, that input is sent once, that output is sent once, and that the body length matches the declared size. WebSocket compression is disabled on purpose (raw pixels compress poorly and gzip adds latency). The WebSocket payload limit is 40 MB, and the protocol caps an image workload at 32 MB of raw RGBA.
+The JSON header is `{ "jobId": "...", "purpose": "input" | "output", "bytes": <body length> }`. The hub checks that each frame belongs to the right client/host and job, that input is sent once, that output is sent once, and that the body length matches the declared size. WebSocket compression is disabled on purpose (raw pixels compress poorly and gzip adds latency). The WebSocket payload limit is 56 MB, and the protocol caps an image workload at 48 MB of raw RGBA (12 megapixels).
 
 ### Limits
 
 - Up to 64 screens and 16 hosts per hub, 120 tracked jobs and 80 activity events.
 - Image uploads are scaled to at most 1280 px on the longest edge in the browser; the kernel accepts up to 4096 px per side and 12 megapixels.
 - Prime limit: up to 60,000,000 (default 15,000,000 in the UI).
-- Job timeouts: 90 s for `image.effect`, 60 s for `compute.primes`. Hosts heartbeat every 3 s and are dropped after 15 s of silence.
+- Job timeouts: 90 s for `image.effect`, 60 s for `compute.primes` (queue wait counts toward the limit). A socket must send its hello within 10 s. Hosts heartbeat every 3 s and are dropped after 15 s of silence.
 - JSON control messages are capped at 256 KB.
 
 ## Security and scope
@@ -201,7 +208,7 @@ scripts/demo.mjs       one-command local hub + host demo
 ## Current limits and next steps
 
 - Discovery is manual: open the invite link or type the hub address. There is no mDNS/QR discovery yet.
-- Two reference kernels and two wrapped apps ship today. The wrapping pattern is designed for more.
+- Two reference kernels and two wrapped apps ship today. New apps are added in-tree across the protocol catalog and web UI; there is no external plugin loader yet.
 - `src/sdk` is a source-level SDK inside this repository, not a published package.
 - The hub serves plain HTTP/WS. For use beyond a trusted LAN, add TLS and authentication at the proxy.
 - The host agent runs JavaScript kernels in Node worker threads. Running native binaries or GPU shaders would be a new action type with its own sandboxing and resource rules.

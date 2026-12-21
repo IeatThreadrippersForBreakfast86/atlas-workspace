@@ -58,8 +58,8 @@ export const ACTION_SPECS: Record<KernelAction, ActionSpec> = {
   "image.effect": {
     appId: "pixel-lab",
     timeoutMs: 90_000,
-    maxInputBytes: 32 * 1024 * 1024,
-    maxOutputBytes: 32 * 1024 * 1024,
+    maxInputBytes: 48 * 1024 * 1024,
+    maxOutputBytes: 48 * 1024 * 1024,
   },
   "compute.primes": {
     appId: "compute-lab",
@@ -71,7 +71,8 @@ export const ACTION_SPECS: Record<KernelAction, ActionSpec> = {
 
 export const LIMITS = {
   maxJobTimeoutMs: 120_000,
-  maxImageBytes: 32 * 1024 * 1024,
+  maxImageBytes: 48 * 1024 * 1024,
+  handshakeTimeoutMs: 10_000,
   maxClients: 64,
   maxHosts: 16,
   maxMessageChars: 256 * 1024,
@@ -128,7 +129,7 @@ export interface RoomInfo {
   createdAt: number;
 }
 
-export type JobStatus = "assigned" | "running" | "done" | "error" | "cancelled" | "unassigned";
+export type JobStatus = "queued" | "assigned" | "running" | "done" | "error" | "cancelled" | "unassigned";
 
 export interface JobSummary {
   id: string;

@@ -121,14 +121,14 @@ function HostCard({ host }: { host: HostView }) {
 }
 
 export function NetworkView() {
-  const { state, inviteUrl, homeUrl } = useAtlas();
+  const { state, inviteUrl, homeUrl, agentHubUrl } = useAtlas();
   const notify = useToast();
   const snapshot = state.snapshot;
   if (!snapshot) return null;
 
   const { hosts, clients, room } = snapshot;
   const repoUrl = "https://github.com/IeatThreadrippersForBreakfast86/atlas-workspace";
-  const agentCommand = `npm run agent -- --hub ${window.location.origin} --room ${room.code}`;
+  const agentCommand = `npm run agent -- --hub ${agentHubUrl} --room ${room.code}`;
   const setupLines = [
     `git clone ${repoUrl}.git`,
     "cd atlas-workspace && npm install && npm run build",

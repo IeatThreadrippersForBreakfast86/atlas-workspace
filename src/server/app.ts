@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
@@ -47,6 +48,16 @@ const MIME_TYPES: Record<string, string> = {
   ".map": "application/json; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
 };
+
+function lanAddresses(): string[] {
+  const addresses: string[] = [];
+  for (const entries of Object.values(os.networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.family === "IPv4" && !entry.internal) addresses.push(entry.address);
+    }
+  }
+  return [...new Set(addresses)];
+}
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -160,9 +171,12 @@ export function createAtlasServer(options: CreateAtlasServerOptions = {}): Atlas
         sendJson(res, 405, { error: "Method not allowed" });
         return;
       }
+      const address = httpServer.address();
+      const port = typeof address === "object" && address ? address.port : (options.port ?? 3000);
       sendJson(res, 200, {
         ...hub.getInfo(),
         room: { name: hub.room.name, code: hub.room.code },
+        lanUrls: lanAddresses().map((ip) => `http://${ip}:${port}`),
         serverTime: Date.now(),
       });
       return;
@@ -185,7 +199,7 @@ export function createAtlasServer(options: CreateAtlasServerOptions = {}): Atlas
   const wss = new WebSocketServer({
     server: httpServer,
     path: "/ws",
-    maxPayload: 40 * 1024 * 1024,
+    maxPayload: 56 * 1024 * 1024,
     perMessageDeflate: false,
   });
   hub.attach(wss);

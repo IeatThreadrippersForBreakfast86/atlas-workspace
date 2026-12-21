@@ -9,12 +9,18 @@ import {
   newId,
   type AppId,
   type ClientKind,
+  type HostSpecs,
   type HostView,
   type HubToClientMessage,
   type JobResultPayload,
   type KernelAction,
   type RoomSnapshot,
 } from "../protocol";
+
+function hostSpecs(host: HostView): HostSpecs {
+  const { id, apps, actions, load, latencyMs, connectedAt, lastSeen, ...specs } = host;
+  return specs;
+}
 
 export class AtlasError extends Error {
   constructor(
@@ -56,15 +62,23 @@ export interface AtlasJobRequest {
   signal?: AbortSignal;
 }
 
+export interface AssignedHostInfo {
+  hostId: string;
+  hostName: string;
+  queueWaitMs: number;
+  /** Full host view, including hardware specs, when the snapshot already lists the host. */
+  host?: HostView;
+}
+
 export interface AtlasJobCallbacks {
-  onAssigned?: (info: { hostId: string; hostName: string; queueWaitMs: number }) => void;
+  onAssigned?: (info: AssignedHostInfo) => void;
   onProgress?: (progress: number, note?: string) => void;
 }
 
 export interface AtlasJobOutcome {
   jobId: string;
   ranOn: "host";
-  host: { id: string; name: string; latencyMs: number | null };
+  host: { id: string; name: string; latencyMs: number | null; specs?: HostSpecs };
   summary: string;
   metrics: { computeMs: number; [key: string]: number };
   output: Record<string, unknown>;
@@ -183,6 +197,9 @@ export class AtlasClient {
     return snapshot.hosts
       .filter((host) => hostSupports(host, appId, action))
       .sort((a, b) => {
+        const fullA = a.maxJobs > 0 && a.load.activeJobs >= a.maxJobs ? 1 : 0;
+        const fullB = b.maxJobs > 0 && b.load.activeJobs >= b.maxJobs ? 1 : 0;
+        if (fullA !== fullB) return fullA - fullB;
         const loadA = a.load.activeJobs * 100 + a.load.cpuPercent;
         const loadB = b.load.activeJobs * 100 + b.load.cpuPercent;
         return loadA - loadB;
@@ -377,7 +394,13 @@ export class AtlasClient {
       case "job.assigned": {
         const entry = this.pending.get(msg.jobId);
         if (!entry) return;
-        entry.assigned = { hostId: msg.hostId, hostName: msg.hostName, queueWaitMs: msg.queueWaitMs };
+        const hostView = this.state.snapshot?.hosts.find((host) => host.id === msg.hostId);
+        entry.assigned = {
+          hostId: msg.hostId,
+          hostName: msg.hostName,
+          queueWaitMs: msg.queueWaitMs,
+          ...(hostView ? { host: hostView } : {}),
+        };
         entry.callbacks.onAssigned?.(entry.assigned);
         return;
       }
@@ -467,6 +490,7 @@ export class AtlasClient {
         id: hostId,
         name: hostName,
         latencyMs: hostView?.latencyMs ?? null,
+        ...(hostView ? { specs: hostSpecs(hostView) } : {}),
       },
       summary: payload.summary,
       metrics: payload.metrics,
@@ -567,7 +591,7 @@ export interface AtlasRunOptions {
   preferHostId?: string;
   signal?: AbortSignal;
   onProgress?: (progress: number, note?: string) => void;
-  onAssigned?: (info: { hostId: string; hostName: string; queueWaitMs: number }) => void;
+  onAssigned?: (info: AssignedHostInfo) => void;
   onFallback?: (reason: AtlasError) => void;
 }
 
@@ -581,7 +605,7 @@ export interface AtlasRunResult {
   totalMs: number;
   transportMs: number;
   queueWaitMs: number;
-  host?: { id: string; name: string; latencyMs: number | null };
+  host?: { id: string; name: string; latencyMs: number | null; specs?: HostSpecs };
   jobId?: string;
   fallbackReason?: string;
 }
@@ -610,6 +634,13 @@ const FALLBACKABLE_CODES = new Set([
 /** Wraps app definitions so their compute tasks run on the best host, or locally when needed. */
 export class AtlasRuntime {
   constructor(public readonly client: AtlasClient) {}
+
+  /** Online hosts that support one task, with their full hardware specs. Full hosts sort last. */
+  hostsFor(definition: AtlasAppDefinition, taskName: string): HostView[] {
+    const task = definition.tasks[taskName];
+    if (!task) return [];
+    return this.client.hostsFor(definition.id, task.action);
+  }
 
   wrap(definition: AtlasAppDefinition): WrappedAtlasApp {
     const runtime = this;

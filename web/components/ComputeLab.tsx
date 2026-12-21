@@ -43,12 +43,7 @@ interface PrimeOutput {
   lastPrime: number;
 }
 
-const LIMIT_PRESETS = [
-  { value: 5_000_000, label: "5 million" },
-  { value: 15_000_000, label: "15 million" },
-  { value: 30_000_000, label: "30 million" },
-  { value: 50_000_000, label: "50 million" },
-];
+const LIMIT_PRESETS = [5_000_000, 15_000_000, 30_000_000, 50_000_000];
 
 const IDLE: RunnerState = { status: "idle", progress: 0 };
 
@@ -495,14 +490,14 @@ export function ComputeLab({ hosts, navigate }: ComputeLabProps) {
               <div className="chip-row" role="group" aria-label="Prime limit">
                 {LIMIT_PRESETS.map((preset) => (
                   <button
-                    key={preset.value}
+                    key={preset}
                     type="button"
-                    className={`chip${limit === preset.value ? " chip--active" : ""}`}
-                    aria-pressed={limit === preset.value}
+                    className={`chip${limit === preset ? " chip--active" : ""}`}
+                    aria-pressed={limit === preset}
                     disabled={running}
-                    onClick={() => chooseLimit(preset.value)}
+                    onClick={() => chooseLimit(preset)}
                   >
-                    {formatCount(preset.value)}
+                    {formatCount(preset)}
                   </button>
                 ))}
               </div>

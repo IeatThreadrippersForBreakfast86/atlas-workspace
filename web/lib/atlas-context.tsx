@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -51,6 +52,7 @@ export interface AtlasUiContextValue {
   roomParam?: string;
   inviteUrl: string;
   homeUrl: string;
+  agentHubUrl: string;
   version: string;
 }
 
@@ -88,12 +90,6 @@ function detectDevice(): DetectedDevice {
   else if (/Linux/i.test(ua)) name = "Linux browser";
   else name = "This browser";
 
-  try {
-    const saved = window.localStorage.getItem("atlas.deviceName");
-    if (saved && saved.trim()) name = saved.trim().slice(0, 48);
-  } catch {
-    // Private mode can block localStorage. The detected name still works.
-  }
   return { kind, name, platform: browser };
 }
 
@@ -102,12 +98,36 @@ function websocketUrl(): string {
   return `${protocol}//${window.location.host}/ws`;
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
+}
+
 export function AtlasProvider({ children }: { children: ReactNode }) {
   const device = useMemo(detectDevice, []);
   const roomParam = useMemo(() => {
     const raw = new URLSearchParams(window.location.search).get("room");
     const clean = raw?.trim().toUpperCase();
     return clean ? clean.slice(0, 12) : undefined;
+  }, []);
+  const [lanUrls, setLanUrls] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/info")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((info: unknown) => {
+        if (cancelled || !info || typeof info !== "object") return;
+        const urls = (info as { lanUrls?: unknown }).lanUrls;
+        if (Array.isArray(urls)) {
+          setLanUrls(urls.filter((url): url is string => typeof url === "string"));
+        }
+      })
+      .catch(() => {
+        // Keep the page origin when the info endpoint is not reachable.
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const client = useMemo(
@@ -130,22 +150,38 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
     return () => client.disconnect();
   }, [client]);
 
+  // Links shared from a hub open on localhost must point at the LAN address a phone can reach.
+  const shareBase = useMemo(() => {
+    const url = new URL(window.location.href);
+    if (isLoopbackHost(url.hostname) && lanUrls[0]) {
+      try {
+        const lan = new URL(lanUrls[0]);
+        url.protocol = lan.protocol;
+        url.host = lan.host;
+      } catch {
+        // Keep the page origin if the hub reported an invalid URL.
+      }
+    }
+    return url;
+  }, [lanUrls]);
+
+  const agentHubUrl = `${shareBase.protocol}//${shareBase.host}`;
   const roomCode = state.snapshot?.room.code;
   const inviteUrl = useMemo(() => {
     if (!roomCode) return "";
-    const url = new URL(window.location.href);
+    const url = new URL(shareBase.toString());
     url.hash = "";
     url.search = "";
     url.searchParams.set("room", roomCode);
     return url.toString();
-  }, [roomCode]);
+  }, [roomCode, shareBase]);
 
   const homeUrl = useMemo(() => {
-    const url = new URL(window.location.href);
+    const url = new URL(shareBase.toString());
     url.hash = "";
     url.search = "";
     return url.toString();
-  }, []);
+  }, [shareBase]);
 
   const value = useMemo<AtlasUiContextValue>(
     () => ({
@@ -159,9 +195,10 @@ export function AtlasProvider({ children }: { children: ReactNode }) {
       ...(roomParam ? { roomParam } : {}),
       inviteUrl,
       homeUrl,
+      agentHubUrl,
       version: "0.1.0",
     }),
-    [client, runtime, state, pixelLab, primeLab, device, roomParam, inviteUrl, homeUrl],
+    [client, runtime, state, pixelLab, primeLab, device, roomParam, inviteUrl, homeUrl, agentHubUrl],
   );
 
   return <AtlasUiContext.Provider value={value}>{children}</AtlasUiContext.Provider>;
